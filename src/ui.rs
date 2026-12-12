@@ -27,6 +27,10 @@ pub fn symbol(name: &'static str, size: i32) -> gtk::DrawingArea {
             .clone()
     });
     let image = gtk::DrawingArea::new();
+    // A replacement icon gets realized after the surrounding GTK button.
+    // Its own GDK window would cover the middle of the button's hit area.
+    // Draw on the parent instead, keeping the whole control clickable.
+    image.set_has_window(false);
     image.set_size_request(size, size);
     image.set_halign(gtk::Align::Center);
     image.set_valign(gtk::Align::Center);
