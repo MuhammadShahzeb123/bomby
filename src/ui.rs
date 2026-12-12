@@ -1,13 +1,54 @@
 //! Shared chrome metrics and monochrome symbols. The masks use the foreground
 //! color of their GTK control, including hover, focus and disabled states.
-use gtk::{prelude::*, Button, Label};
+use gtk::{gdk_pixbuf::Pixbuf, prelude::*, Button, Label};
 use std::{cell::RefCell, collections::HashMap};
 
 thread_local! {
     static MASKS: RefCell<HashMap<&'static str,gtk::cairo::ImageSurface>>=RefCell::new(HashMap::new());
+    static LOGO: Pixbuf = Pixbuf::from_bytes(
+        &glib::Bytes::from_static(include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba"))),
+        gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 128, 128, 512,
+    );
 }
 
 include!(concat!(env!("OUT_DIR"), "/symbols.rs"));
+
+pub fn app_icon() -> Pixbuf {
+    LOGO.with(Clone::clone)
+}
+
+pub fn logo(size: i32) -> gtk::Image {
+    LOGO.with(|source| color_icon(source, size))
+}
+
+// Keep the logical size constant when moving between displays. A plain
+// GtkImage holding a 16px pixbuf would stretch those pixels on a 2× monitor.
+pub fn color_icon(source: &Pixbuf, size: i32) -> gtk::Image {
+    let image = gtk::Image::new();
+    let source = source.clone();
+    let update = move |image: &gtk::Image| {
+        let scale = image.scale_factor().clamp(1, 4);
+        let scaled = |side| {
+            if source.width() == side && source.height() == side {
+                Some(source.clone())
+            } else {
+                source.scale_simple(side, side, gtk::gdk_pixbuf::InterpType::Hyper)
+            }
+        };
+        if scale > 1 {
+            if let Some(surface) = scaled(size * scale)
+                .and_then(|pix| pix.create_surface(scale, None::<&gtk::gdk::Window>))
+            {
+                image.set_from_surface(Some(&surface));
+                return;
+            }
+        }
+        image.set_from_pixbuf(scaled(size).as_ref());
+    };
+    update(&image);
+    image.connect_scale_factor_notify(update);
+    image
+}
 
 pub fn symbol(name: &'static str, size: i32) -> gtk::DrawingArea {
     let mask = MASKS.with(|cache| {

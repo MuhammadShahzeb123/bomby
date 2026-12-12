@@ -146,7 +146,13 @@ impl Browser {
                     if let Some(pix) =
                         gtk::gdk::pixbuf_get_from_surface(&surface, 0, 0, width, height)
                             .and_then(|p| {
-                                p.scale_simple(16, 16, gtk::gdk_pixbuf::InterpType::Hyper)
+                                // Keep enough pixels for high-density tab icons, but
+                                // never retain a full-size site image for every tab.
+                                if width > 48 || height > 48 {
+                                    p.scale_simple(48, 48, gtk::gdk_pixbuf::InterpType::Hyper)
+                                } else {
+                                    Some(p)
+                                }
                             })
                     {
                         tab.favicon(&pix);

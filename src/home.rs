@@ -1,25 +1,11 @@
 use crate::{browser::Browser, data, ui};
 use glib::clone;
 use gtk::{
-    gdk_pixbuf::Pixbuf,
     prelude::*,
     Button, Entry,
     Orientation::{Horizontal, Vertical},
 };
 use std::rc::Rc;
-
-pub fn logo(size: i32) -> Pixbuf {
-    thread_local! {
-        static LOGO: Pixbuf = Pixbuf::from_bytes(
-            &glib::Bytes::from_static(include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba"))),
-            gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 128, 128, 512,
-        );
-    }
-    LOGO.with(|img| {
-        img.scale_simple(size, size, gtk::gdk_pixbuf::InterpType::Hyper)
-            .unwrap()
-    })
-}
 
 // All curves share the same two endpoints outside the viewport. Keep the
 // artwork below the controls to leave a quiet area for typing and shortcuts.
@@ -166,7 +152,7 @@ pub fn native(b: &Rc<Browser>) -> gtk::Box {
     column.set_margin_bottom(72);
     let logo_box = gtk::Box::new(Horizontal, 9);
     logo_box.set_halign(gtk::Align::Center);
-    let logo = gtk::Image::from_pixbuf(Some(&logo(62)));
+    let logo = ui::logo(62);
     logo.set_margin_top(5);
     logo_box.add(&logo);
     logo_box.add(&ui::label(

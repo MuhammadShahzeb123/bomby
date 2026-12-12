@@ -69,7 +69,7 @@ fn head(title: &str, hint: &str) -> (gtk::Box, gtk::SearchEntry) {
     let line = gtk::Box::new(Horizontal, 18);
     line.set_widget_name("page-head");
     let name = gtk::Box::new(Horizontal, 10);
-    name.add(&gtk::Image::from_pixbuf(Some(&crate::home::logo(27))));
+    name.add(&ui::logo(27));
     name.add(&ui::label(title, "page-title"));
     name.set_width_request(215);
     line.add(&name);

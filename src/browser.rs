@@ -88,7 +88,7 @@ impl Browser {
             .map(|r| ((r.width() - 28).min(1240), (r.height() - 80).min(780)))
             .unwrap_or((1240, 760));
         window.set_default_size(w, h);
-        window.set_icon(Some(&crate::home::logo(48)));
+        window.set_icon(Some(&ui::app_icon()));
         window.style_context().add_class("bomby");
         crate::trace(timing, "window created");
         let strip = Strip::new(&window);

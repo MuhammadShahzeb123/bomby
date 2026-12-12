@@ -154,8 +154,7 @@ impl Tab {
     pub fn icon(&self, name: &'static str) {
         ui::clear(&self.glyph);
         if name == "newtab" {
-            self.glyph
-                .add(&gtk::Image::from_pixbuf(Some(&crate::home::logo(16))));
+            self.glyph.add(&ui::logo(16));
         } else {
             self.glyph.add(&ui::symbol(name, 16));
         }
@@ -165,7 +164,7 @@ impl Tab {
     }
     pub fn favicon(&self, icon: &gtk::gdk_pixbuf::Pixbuf) {
         ui::clear(&self.glyph);
-        let img = gtk::Image::from_pixbuf(Some(icon));
+        let img = ui::color_icon(icon, 16);
         img.show();
         self.glyph.add(&img);
     }

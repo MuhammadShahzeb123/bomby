@@ -5,7 +5,7 @@ use webkit2gtk::LoadEvent;
 
 fn glyph(action: &Action) -> gtk::Widget {
     if let Some(icon) = &action.image {
-        return gtk::Image::from_pixbuf(Some(icon)).upcast();
+        return ui::color_icon(icon, 18).upcast();
     }
     let letter = action
         .name

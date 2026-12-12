@@ -1,7 +1,7 @@
 //! Native toolbar actions use a snapshot of the approved extension. Only
 //! bounded PNG pixels are retained. The toolbar never loads extension URLs.
 use super::*;
-use gtk::gdk_pixbuf::{Colorspace, InterpType, Pixbuf};
+use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
 use png::ColorType;
 use std::{collections::HashMap, io::Cursor};
 
@@ -68,7 +68,7 @@ impl Icon {
         if bytes.len() != (side * side * 4) as usize {
             return None;
         }
-        Pixbuf::from_bytes(
+        Some(Pixbuf::from_bytes(
             &glib::Bytes::from_owned(bytes),
             Colorspace::Rgb,
             true,
@@ -76,8 +76,7 @@ impl Icon {
             side,
             side,
             side * 4,
-        )
-        .scale_simple(18, 18, InterpType::Bilinear)
+        ))
     }
 }
 
@@ -185,7 +184,7 @@ mod tests {
         fs::write(dir.join("icon.png"), &bytes).unwrap();
         let m = json!({"action":{"default_icon":{"16":"notfound.png","32":"icon.png"}}});
         let icon = Icon::read(&dir, &m).unwrap();
-        assert_eq!(icon.image().unwrap().width(), 18);
+        assert_eq!(icon.image().unwrap().width(), 2);
         let untrusted = json!({"action":{"default_icon":"../icon.png"}});
         assert!(Icon::read(&dir, &untrusted).is_none());
         fs::write(dir.join("icon.png"), vec![1; 129 * 1024]).unwrap();
