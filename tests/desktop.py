@@ -443,7 +443,8 @@ def migrate():
     page("Popup updated")
     click("Extensions")
     click("Unpin Fixture reader from toolbar")
-    assert not query("Chrome-Default", "SELECT name FROM extension_pins")
+    wait(lambda: not query("Chrome-Default", "SELECT name FROM extension_pins"),
+         "extension removed from toolbar")
     click("Extensions")
     click("Open Fixture reader popup")
     wait(lambda: query("Chrome-Default", "SELECT value FROM extension_storage WHERE key='opens'") ==
@@ -659,6 +660,7 @@ def interaction():
     navigate("bomby://settings/accessibility")
     page("Settings")
     click("Reset zoom for 127.0.0.1")
+    element("Zoom in or out on a website to save its zoom level. Ctrl+0 restores the default.", "label")
     assert not query("Session", "SELECT * FROM site_zoom")
     key("ctrl+w")
     page("Returned")
@@ -1045,7 +1047,7 @@ def permissions():
     navigate("bomby://settings/permissions")
     page("Settings")
     click("Reset Location for " + server_url)
-    assert not query("Default", check)
+    wait(lambda: not query("Default", check), "location block removed")
     navigate(server_url + "/permissions")
     win = page("Permission fixture")
     x("mousemove", "--window", win, 850, 385, "click", 1)
