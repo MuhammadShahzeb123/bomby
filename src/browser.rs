@@ -210,8 +210,8 @@ impl Browser {
                 tab.loading(false);
                 continue;
             }
-            if let Some(url) = tab.pending.take() {
-                self.render(&tab, &url);
+            if let Some(pending) = tab.pending.take() {
+                pending.open(self, &tab);
                 if active {
                     crate::trace(timing, "first web view ready");
                     if !self.location.address.has_focus() {
@@ -422,7 +422,7 @@ impl Browser {
     }
     fn queue_site(self: &Rc<Self>, url: &str) -> Rc<Tab> {
         let tab = self.add_tab(None);
-        tab.pending.replace(Some(url.to_owned()));
+        tab.pending.replace(Some(navigation::Pending::first(url)));
         tab.set_title(
             data::web_url(url)
                 .and_then(|u| u.host_str().map(String::from))

@@ -42,7 +42,7 @@ const SECTIONS:&[Section]=&[
     section("autofill","Autofill and passwords","key","Password manager, contact details, passkeys and desktop keyring"),
     section("privacy","Privacy and security","shield","Clear browsing data, cookies, site permissions, JavaScript, images, full screen, tracking prevention and history"),
     section("sites","Site data","site","View, search and delete cookies, local storage, cache and service workers by website"),
-    section("performance","Performance","gauge","Memory saver, background tabs, preloading, page cache and smooth scrolling"),
+    section("performance","Performance","gauge","Memory saver, unload background tabs, preloading, page cache and smooth scrolling"),
     section("appearance","Appearance","paint","Color theme, light and dark mode, Liquid Glass, new tab, shortcuts, toolbar, home button and bookmarks bar"),
     section("search","Search engine","search","Default search provider, Google, DuckDuckGo, Bing, Brave, address suggestions and CAPTCHA help"),
     section("default","Default browser","window","Use Bomby for web links"),

@@ -130,7 +130,7 @@ class Site(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        if self.path == "/bravo":
+        if self.path in ("/bravo", "/unload"):
             background_requested.set()
         if self.path == "/popup-request":
             popup_network.set()
@@ -143,7 +143,16 @@ class Site(http.server.BaseHTTPRequestHandler):
             return
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
+        if self.path == "/unload":
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        if self.path == "/unload":
+            self.wfile.write(b"""<script>
+                const visits = +(localStorage.loads || 0) + 1;
+                localStorage.loads = String(visits);
+                document.title = "Memory page " + visits;
+                </script>""")
+            return
         if self.path == "/store":
             self.wfile.write(b"""<script>
                 localStorage.setItem('test','yes');
@@ -496,6 +505,37 @@ def interaction():
     print("Fullscreen, Ctrl+scroll and restoring both a closed window and its last tab passed.")
 
 
+def unloading():
+    subprocess.run([sys.argv[1], "--profile", "Memory", server_url + "/alpha"],
+                   check=True, timeout=15)
+    page("Alpha")
+    navigate(server_url + "/unload")
+    page("Memory page 1")
+    key("ctrl+t")
+    page("New tab")
+    navigate("bomby://settings/performance")
+    page("Settings")
+    background_requested.clear()
+    click("Review tabs")
+    click("Cancel")
+    click("Review tabs")
+    click("Unload")
+    element("Unloaded one tab.", "label")
+    click("Review tabs")
+    element("No background tabs can be unloaded right now.", "label")
+    assert not background_requested.is_set(), "Unloading made a new request"
+    key("ctrl+1")
+    page("Memory page 2")
+    assert background_requested.is_set(), "Selecting the unloaded tab did not reload it"
+    key("alt+Left")
+    page("Alpha")
+    key("alt+Right")
+    wait(lambda: x("getwindowname", x("getactivewindow")).startswith("Memory page "), "forward")
+    key("ctrl+shift+w")
+    page("History")
+    print("Explicit tab unloading preserved back/forward history and reloaded on selection.")
+
+
 def sites():
     other = server_url.replace("127.0.0.1", "localhost")
     subprocess.run([sys.argv[1], "--profile", "Sites", server_url + "/store"],
@@ -576,6 +616,7 @@ if __name__ == "__main__":
         movement()
         archive()
         interaction()
+        unloading()
         sites()
         failures()
         assert before == checksums()

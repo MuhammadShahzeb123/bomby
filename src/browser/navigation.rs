@@ -9,6 +9,46 @@ use webkit2gtk::{
 
 const MAX_VISITS: usize = 40;
 
+// A deferred URL has never navigated. An unloaded tab also keeps its
+// back/forward list using WebKit's in-memory session API.
+pub(super) struct Pending {
+    pub url: String,
+    state: Option<WebViewSessionState>,
+    muted: bool,
+}
+
+impl Pending {
+    pub fn first(url: &str) -> Self {
+        Self {
+            url: url.to_owned(),
+            state: None,
+            muted: false,
+        }
+    }
+
+    pub fn unload(url: String, web: &WebView) -> Self {
+        Self {
+            url,
+            state: web.session_state(),
+            muted: web.is_muted(),
+        }
+    }
+
+    pub fn open(self, b: &Rc<Browser>, tab: &Rc<Tab>) {
+        let web = b.attach(tab, None);
+        web.set_is_muted(self.muted);
+        let restored = self.state.and_then(|state| {
+            web.restore_session_state(&state);
+            web.back_forward_list()?.current_item()
+        });
+        if let Some(item) = restored {
+            web.go_to_back_forward_list_item(&item);
+        } else {
+            web.load_uri(&self.url);
+        }
+    }
+}
+
 struct Visit {
     url: String,
     title: String,
@@ -171,16 +211,12 @@ impl Browser {
         if let Some(route) = data::internal(&visit.url) {
             self.render_local(tab, route);
         } else {
-            let web = self.attach(tab, None);
-            let restored = visit.state.and_then(|state| {
-                web.restore_session_state(&state);
-                web.back_forward_list()?.current_item()
-            });
-            if let Some(item) = restored {
-                web.go_to_back_forward_list_item(&item);
-            } else {
-                web.load_uri(&visit.url);
+            Pending {
+                url: visit.url,
+                state: visit.state,
+                muted: false,
             }
+            .open(self, tab);
         }
         self.activate(tab);
     }

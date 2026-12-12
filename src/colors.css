@@ -6,6 +6,7 @@ ROOT button:hover, ROOT #strip button.icon:hover, ROOT #strip #tab-search:hover,
 }
 ROOT button:active, ROOT #strip button.icon:active { background-color: @press; }
 ROOT button:focus { outline-color: @accent; }
+ROOT .tab.unloaded .tab-title { color: @subtle; font-style: italic; }
 ROOT .tab:hover { background: @hover; }
 ROOT #strip .tab.active { background: @surface; color: @ink; }
 ROOT .tab .select:hover, ROOT .tab .select:active { background: transparent; }

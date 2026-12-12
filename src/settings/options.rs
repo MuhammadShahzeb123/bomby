@@ -428,6 +428,13 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
                 false,
             );
             toggle(b, &area, "smooth", "Smooth scrolling", "", true);
+            let unload = button(
+                &area,
+                "Unload background tabs",
+                "Free memory in this window. Pinned tabs and pages loading, playing audio or capturing media stay open.",
+                "Review tabs",
+            );
+            unload.connect_clicked(clone!(@weak b => move |_| b.unload_background()));
             let sys = button(
                 &area,
                 "Graphics acceleration",

@@ -79,7 +79,7 @@ pub(super) struct Tab {
     spinner: gtk::Spinner,
     pub sound: Button,
     pub local: RefCell<String>,
-    pub pending: RefCell<Option<String>>,
+    pub pending: RefCell<Option<navigation::Pending>>,
     pub content: RefCell<Option<WebView>>,
     pub failed: Cell<bool>,
     pub retry: RefCell<Option<String>>,
@@ -189,8 +189,8 @@ impl Tab {
         if let Some(url) = self.retry.borrow().as_ref() {
             return url.clone();
         }
-        if let Some(url) = self.pending.borrow().as_ref() {
-            return url.clone();
+        if let Some(pending) = self.pending.borrow().as_ref() {
+            return pending.url.clone();
         }
         if !self.local.borrow().is_empty() {
             return format!("bomby://{}", self.local.borrow());
@@ -199,6 +199,7 @@ impl Tab {
     }
     pub fn reset(&self) {
         self.pending.take();
+        ui::class(&self.tag, "unloaded", false);
         self.retry.take();
         self.local.borrow_mut().clear();
         self.content.take();
@@ -367,8 +368,8 @@ impl Browser {
         }
         if self.window.is_mapped() {
             let pending = tab.pending.take();
-            if let Some(url) = pending {
-                self.render(tab, &url);
+            if let Some(pending) = pending {
+                pending.open(self, tab);
             }
         }
         self.sync_location(true);
@@ -430,6 +431,95 @@ impl Browser {
         }
         self.fit_tabs();
     }
+    fn can_unload(&self, tab: &Tab) -> bool {
+        use webkit2gtk::MediaCaptureState;
+        !self.is_active(tab)
+            && !tab.pinned.get()
+            && !tab.failed.get()
+            && tab.web().is_some_and(|w| {
+                !w.is_loading()
+                    && !w.is_playing_audio()
+                    && w.camera_capture_state() == MediaCaptureState::None
+                    && w.display_capture_state() == MediaCaptureState::None
+                    && w.microphone_capture_state() == MediaCaptureState::None
+                    && w.uri().as_deref().and_then(data::web_url).is_some()
+            })
+    }
+
+    pub(crate) fn unload_background(&self) {
+        self.unload(None);
+    }
+
+    // Only unload on an explicit request. A quiet background site can still
+    // have an unsaved draft, so a timer or cache preference cannot decide.
+    fn unload(&self, only: Option<&Rc<Tab>>) {
+        let targets: Vec<_> = self
+            .tabs
+            .borrow()
+            .iter()
+            .filter(|t| only.is_none_or(|selected| Rc::ptr_eq(t, selected)) && self.can_unload(t))
+            .map(|t| (t.clone(), t.url()))
+            .collect();
+        if targets.is_empty() {
+            return self.notify("No background tabs can be unloaded right now.");
+        }
+        let count = targets.len();
+        let title = if count == 1 {
+            "Unload one tab?".to_string()
+        } else {
+            format!("Unload {count} tabs?")
+        };
+        let prompt = dialogs::dialog(
+            self,
+            &title,
+            &[
+                ("Cancel", gtk::ResponseType::Cancel),
+                ("Unload", gtk::ResponseType::Accept),
+            ],
+        );
+        prompt.content_area().add(&ui::wrap(
+            "These pages will reload when you select their tabs. Unsaved changes may be lost.",
+            "body",
+        ));
+        let names = gtk::Box::new(Vertical, 6);
+        for (tab, _) in &targets {
+            let item = ui::label(&tab.label.text(), "muted");
+            item.set_max_width_chars(44);
+            item.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            names.add(&item);
+        }
+        let area = ui::scroll(&names);
+        area.set_propagate_natural_height(true);
+        area.set_max_content_height(180);
+        prompt.content_area().add(&area);
+        prompt.show_all();
+        let response = prompt.run();
+        prompt.close();
+        if response != gtk::ResponseType::Accept {
+            return;
+        }
+        let mut removed = 0;
+        for (tab, url) in targets {
+            if self.index(&tab).is_none() || !self.can_unload(&tab) || tab.url() != url {
+                continue;
+            }
+            if let Some(web) = tab.web() {
+                let pending = navigation::Pending::unload(url, &web);
+                tab.reset();
+                tab.pending.replace(Some(pending));
+                ui::class(&tab.tag, "unloaded", true);
+                tab.select
+                    .set_tooltip_text(Some(&format!("{} · Unloaded", tab.label.text())));
+                removed += 1;
+            }
+        }
+        match removed {
+            0 => self.notify("The selected tabs changed. No tabs unloaded."),
+            1 => self.notify("Unloaded one tab."),
+            n => self.notify(&format!("Unloaded {n} tabs.")),
+        }
+    }
+
     fn tab_menu(self: &Rc<Self>, tab: &Rc<Tab>, event: &gdk::EventButton) {
         let menu = gtk::Menu::new();
         self.style_popup(&menu);
@@ -445,6 +535,7 @@ impl Browser {
             ("Duplicate", "duplicate"),
             (pin, "pin"),
             (if muted { "Unmute tab" } else { "Mute tab" }, "mute"),
+            ("Unload tab", "unload"),
             ("Close tab", "close"),
             ("Close other tabs", "others"),
             ("Close tabs to the right", "right"),
@@ -453,6 +544,7 @@ impl Browser {
             let item = gtk::MenuItem::with_label(text);
             item.set_sensitive(match action {
                 "mute" => tab.web().is_some(),
+                "unload" => self.can_unload(tab),
                 "reload" => tab.web().is_some() || tab.retry.borrow().is_some(),
                 "restore" => !self.closed.borrow().is_empty(),
                 _ => true,
@@ -472,6 +564,7 @@ impl Browser {
                     b.move_to(&tab, 0);
                 }
                 "close" => b.close_tab(&tab),
+                "unload" => b.unload(Some(&tab)),
                 "restore" => b.act("restore"),
                 "mute" => {
                     if let Some(w) = tab.web() {
