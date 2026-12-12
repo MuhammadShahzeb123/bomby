@@ -466,6 +466,8 @@ impl Browser {
                 self.location.address.grab_focus();
             } else if let Some(web) = tab.web() {
                 web.grab_focus();
+            } else if self.location.address.has_focus() && data::internal(input.trim()).is_some() {
+                gtk::prelude::GtkWindowExt::set_focus(&self.window, gtk::Widget::NONE);
             }
         }
     }

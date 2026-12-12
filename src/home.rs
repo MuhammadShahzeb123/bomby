@@ -78,7 +78,7 @@ fn backdrop(area: &gtk::Box, dark: bool) {
 
 fn shortcut(icon: &'static str, text: &str, action: &str) -> Button {
     let tile = Button::new();
-    tile.set_tooltip_text(Some(text));
+    ui::accessible_name(&tile, text);
     tile.style_context().add_class("shortcut");
     tile.set_action_name(Some(action));
     let group = gtk::Box::new(Vertical, 10);

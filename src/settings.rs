@@ -124,7 +124,7 @@ fn column(parent: &gtk::Box) -> gtk::Box {
 
 fn link(b: &Rc<Browser>, section: &Section) -> Button {
     let btn = Button::new();
-    btn.set_tooltip_text(Some(section.title));
+    ui::accessible_name(&btn, section.title);
     let line = gtk::Box::new(Horizontal, 15);
     line.add(&ui::symbol(section.glyph, 18));
     let title = ui::label(section.title, "nav-text");
@@ -148,7 +148,7 @@ fn link(b: &Rc<Browser>, section: &Section) -> Button {
 fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
     let sidebar = gtk::Box::new(Vertical, 1);
     sidebar.set_widget_name("navigation");
-    let mut labels = Vec::new();
+    let mut rows = Vec::new();
     for section in SECTIONS {
         if section.key == "sites" {
             continue;
@@ -158,7 +158,12 @@ fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
         }
         let btn = link(b, section);
         if let Some(line) = btn.child().and_then(|w| w.downcast::<gtk::Box>().ok()) {
-            labels.extend(line.children().into_iter().skip(1));
+            let labels: Vec<_> = line.children().into_iter().skip(1).collect();
+            for label in &labels {
+                label.show();
+                label.set_no_show_all(true);
+            }
+            rows.push((btn.clone(), section.title, labels));
         }
         ui::class(
             &btn,
@@ -176,10 +181,13 @@ fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
         let compact = size.width() < 880;
         if compact != small.replace(compact) {
             glib::idle_add_local_once(
-                clone!(@weak scroll, @strong labels => move || {
+                clone!(@weak scroll, @strong rows => move || {
                     scroll.set_width_request(if compact { 68 } else { 242 });
-                    for label in &labels {
-                        label.set_visible(!compact);
+                    for (button, title, labels) in &rows {
+                        button.set_tooltip_text(compact.then_some(*title));
+                        for label in labels {
+                            label.set_visible(!compact);
+                        }
                     }
                     ui::class(&scroll, "condensed", compact);
                 }),
