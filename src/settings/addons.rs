@@ -36,6 +36,7 @@ fn refresh(b: &Rc<Browser>) {
     if let Err(e) = b.profile.refresh_extensions() {
         return b.notify(&e.to_string());
     }
+    b.changed("extension_pins");
     b.notify("Extension settings saved. Reload affected sites.");
 }
 

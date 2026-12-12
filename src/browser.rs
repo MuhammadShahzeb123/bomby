@@ -344,6 +344,12 @@ impl Browser {
     }
     fn preferences(self: &Rc<Self>, key: Option<&str>) {
         let db = &self.profile.db;
+        if matches!(
+            key,
+            None | Some("extension_pins" | "extension_button" | "reset")
+        ) {
+            self.extension_buttons();
+        }
         if matches!(key, None | Some("reading_button" | "reset")) {
             let pinned = !self.profile.private() && db.flag("reading_button", false);
             self.location.reading.set_visible(pinned);

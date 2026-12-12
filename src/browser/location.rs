@@ -8,6 +8,7 @@ pub(super) struct Location {
     pub menu: gtk::MenuButton,
     pub home: Button,
     pub capture: Button,
+    pub pins: gtk::Box,
     pub extensions: Button,
     pub downloads: Button,
     pub reading: Button,
@@ -91,6 +92,10 @@ impl Location {
         ));
         capture.set_no_show_all(true);
         bar.add(&capture);
+        let pins = gtk::Box::new(Horizontal, 3);
+        pins.set_widget_name("extension-pins");
+        pins.set_no_show_all(true);
+        bar.add(&pins);
         bar.add(&extensions);
         bar.add(&downloads);
         bar.add(&reading);
@@ -131,6 +136,7 @@ impl Location {
             downloads,
             reading,
             capture,
+            pins,
             bookmarks,
             challenge,
             dismiss,

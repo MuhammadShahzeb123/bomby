@@ -47,6 +47,7 @@ def seed(server_url):
                 {"url": server_url + "/bravo"},
                 {"url": "https://skip.example/?code=never-import-this-fixture"},
             ] if folder == second else [],
+            "extensions": {"pinned_extensions": ["b" * 32, "a" * 32]},
             "custom_links": {"initialized": True, "list": [
                 {"title": "From Chrome", "url": server_url + "/alpha"},
                 {"title": "Excluded", "url": "https://skip.example/?code=never-import-this-fixture"},
@@ -109,7 +110,8 @@ def seed(server_url):
                 if (chrome.runtime.id === "a".repeat(32)
                     && browser.runtime.getManifest().name === "Fixture reader"
                     && getComputedStyle(document.body).getPropertyValue("--popup-style").trim() === "yes") {
-                    await chrome.storage.local.set({popup: msg});
+                    const {opens} = await chrome.storage.local.get({opens: 0});
+                    await chrome.storage.local.set({popup: msg, opens: opens + 1});
                 }
             })();
         """.replace("__SERVER__", server_url))
@@ -387,6 +389,8 @@ def validate_import():
     assert prefs["shortcut_mode"] == "custom"
     assert json.loads(prefs["shortcuts"]) == [{"name": "From Chrome", "url": server_url + "/alpha"}]
     assert query(work, "SELECT name,enabled FROM extensions") == [("Fixture reader", 0)]
+    assert query(work, "SELECT name FROM extension_pins") == [("Fixture reader",)]
+    assert not query("Chrome-Profile-2", "SELECT name FROM extension_pins")
     assert not query("Default", "SELECT * FROM pages")
     assert set(p.name for p in PROFILES.iterdir()) == {work, "Chrome-Profile-2", "Default"}
     assert all(b"never-import-this-fixture" not in p.read_bytes()
@@ -431,14 +435,24 @@ def migrate():
     page("Extension passed 2")
     assert query("Chrome-Default", "SELECT key,value FROM extension_storage") == [("visits", "2")]
     assert not query("Default", "SELECT key,value FROM extension_storage")
-    click("Extensions")
-    click("Open Fixture reader popup")
+    click("Pinned extension · Fixture reader")
     wait(lambda: query("Chrome-Default", "SELECT value FROM extension_storage WHERE key='popup'") ==
          [('"Read 2 times"',)], "localized popup with local stylesheet and shared storage")
     assert not popup_network.is_set(), "The local popup unexpectedly contacted the server"
     click("Close extension popup")
     page("Popup updated")
-    print("The toolbar popup shared isolated extension storage and localized its message.")
+    click("Extensions")
+    click("Unpin Fixture reader from toolbar")
+    assert not query("Chrome-Default", "SELECT name FROM extension_pins")
+    click("Extensions")
+    click("Open Fixture reader popup")
+    wait(lambda: query("Chrome-Default", "SELECT value FROM extension_storage WHERE key='opens'") ==
+         [("2",)], "same popup via extensions menu")
+    click("Close extension popup")
+    click("Extensions")
+    click("Pin Fixture reader to toolbar")
+    element("Pinned extension · Fixture reader", "push button")
+    print("Imported a toolbar pin, used both popup launchers, unpinned and pinned the action.")
     key("ctrl+t")
     page("New tab")
     navigate("bomby://extensions")

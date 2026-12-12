@@ -47,7 +47,8 @@
 }
 .bomby .tab button.tab-audio { margin-right: 1px; }
 .bomby #bar { padding: 5px 9px 6px; border-bottom-width: 1px; border-bottom-style: solid; }
-.bomby #bar > button.icon { margin: 2px 0; }
+.bomby #bar > button.icon, .bomby #extension-pins button.icon { margin: 2px 0; }
+.extension-initial { min-width: 19px; min-height: 19px; border-radius: 6px; font-size: 12px; font-weight: 700; }
 .bomby #bar separator { margin: 8px 6px; }
 .bomby #profile {
     min-height: 26px; min-width: 26px; border-radius: 18px; margin: 5px 4px;

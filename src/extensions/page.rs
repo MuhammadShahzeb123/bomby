@@ -108,17 +108,6 @@ impl LocalPage {
 }
 
 impl Extension {
-    pub fn popup_names(profile: &Profile) -> Result<Vec<String>> {
-        if profile.private() {
-            return Ok(vec![]);
-        }
-        let mut stmt = profile.db.0.prepare(
-            "SELECT name FROM extensions WHERE enabled=1 AND json_type(contents,'$.popup')='object' ORDER BY name COLLATE NOCASE"
-        )?;
-        let names = stmt.query_map([], |row| row.get(0))?;
-        Ok(names.collect::<rusqlite::Result<_>>()?)
-    }
-
     pub fn popup_view(profile: &Rc<Profile>, name: &str) -> Result<webkit2gtk::WebView> {
         Self::page_view(profile, name, |ext| ext.popup.as_ref())
     }

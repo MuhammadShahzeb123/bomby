@@ -16,6 +16,12 @@ pub fn directory(path: &Path) -> bool {
 }
 
 pub fn text(root: &Path, relative: &str, limit: u64) -> Result<String> {
+    let text = String::from_utf8(bytes(root, relative, limit)?)?;
+    ensure!(!text.contains('\0'), "Invalid text in {relative}.");
+    Ok(text)
+}
+
+pub fn bytes(root: &Path, relative: &str, limit: u64) -> Result<Vec<u8>> {
     let mut path = root.to_path_buf();
     for piece in Path::new(relative).components() {
         let Component::Normal(name) = piece else {
@@ -34,10 +40,10 @@ pub fn text(root: &Path, relative: &str, limit: u64) -> Result<String> {
         info.is_file() && info.len() <= limit,
         "Invalid or oversized {relative}."
     );
-    let mut body = String::new();
-    file.take(limit + 1).read_to_string(&mut body)?;
+    let mut body = Vec::new();
+    file.take(limit + 1).read_to_end(&mut body)?;
     ensure!(
-        body.len() as u64 <= limit && !body.contains('\0'),
+        body.len() as u64 <= limit,
         "Invalid or oversized {relative}."
     );
     Ok(body)

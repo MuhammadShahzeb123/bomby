@@ -247,6 +247,9 @@ impl Store {
             CREATE TABLE IF NOT EXISTS pages(list TEXT, url TEXT, title TEXT NOT NULL, stamp INTEGER NOT NULL, PRIMARY KEY(list,url));
             CREATE INDEX IF NOT EXISTS recent ON pages(list,stamp DESC);
             CREATE TABLE IF NOT EXISTS extensions(name TEXT PRIMARY KEY, contents TEXT NOT NULL, enabled INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS extension_pins(name TEXT PRIMARY KEY);
+            CREATE TRIGGER IF NOT EXISTS remove_extension_pin AFTER DELETE ON extensions
+                BEGIN DELETE FROM extension_pins WHERE name=old.name; END;
             CREATE TABLE IF NOT EXISTS extension_storage(extension TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(extension,key));
             CREATE TRIGGER IF NOT EXISTS remove_extension_storage AFTER DELETE ON extensions
                 BEGIN DELETE FROM extension_storage WHERE extension=old.name; END;

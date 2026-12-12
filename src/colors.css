@@ -88,7 +88,8 @@ ROOT #reading-panel .reading-group { color: @subtle; }
 ROOT #reading-panel entry { background: @field; border-color: @field; color: @ink; caret-color: @accent; }
 ROOT #reading-panel entry:focus { background: @surface; border-color: @accent; box-shadow: 0 0 0 1px @accent; }
 ROOT #reading-panel entry image { color: @subtle; }
-ROOT #reading-panel button.selected, ROOT #bar button.selected { background: @tint; color: @accent; }
+ROOT #reading-panel button.selected, ROOT #bar button.selected, ROOT #extension-menu button.selected,
+ROOT .extension-initial { background: @tint; color: @accent; }
 ROOT #reading-panel #reading-save { background: @action; color: @surface; }
 ROOT #reading-panel #reading-save:hover { background: @accent; }
 ROOT #reading-panel #reading-save:disabled { background: @field; color: @subtle; }

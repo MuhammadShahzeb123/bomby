@@ -5,6 +5,7 @@ pub use events::Events;
 mod metadata;
 mod page;
 mod storage;
+mod toolbar;
 use crate::{data::Store, files, profile::Profile};
 use anyhow::{bail, ensure, Context, Result};
 use metadata::Metadata;
@@ -14,6 +15,7 @@ use serde_json::Value;
 use std::path::Path;
 use std::rc::Rc;
 pub use storage::Channel;
+pub use toolbar::{import_pins, Action};
 use webkit2gtk::{
     UserContentInjectedFrames::{AllFrames, TopFrame},
     UserContentManager, UserContentManagerExt, UserScript, UserScriptInjectionTime, UserStyleLevel,
@@ -29,6 +31,8 @@ pub struct Extension {
     storage: bool,
     #[serde(default)]
     popup: Option<LocalPage>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon: Option<toolbar::Icon>,
     #[serde(default)]
     options: Option<LocalPage>,
     #[serde(default)]
@@ -308,11 +312,13 @@ impl Extension {
                 .transpose()?
                 .unwrap_or_default();
             let more = scripts.iter().skip(1).map(parse).collect::<Result<_>>()?;
+            let icon = popup.as_ref().and_then(|_| toolbar::Icon::read(dir, &m));
             Ok(Self {
                 name: name.clone(),
                 version: version.clone(),
                 storage: !permissions.is_empty(),
                 metadata: Some(metadata),
+                icon,
                 popup,
                 options,
                 first,

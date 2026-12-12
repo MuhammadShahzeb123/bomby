@@ -52,8 +52,8 @@ fn reset(b: &Rc<Browser>) {
     let result = (|| -> anyhow::Result<()> {
         let db = &b.profile.db;
         let tx = db.0.unchecked_transaction()?;
-        tx.execute_batch("DELETE FROM prefs WHERE key NOT IN ('display_name','import_source','imported_preferences','chrome_settings_version','shortcuts');
-            UPDATE extensions SET enabled=0; DELETE FROM startup; DELETE FROM site_zoom; DELETE FROM site_blocks;")?;
+        tx.execute_batch("DELETE FROM prefs WHERE key NOT IN ('display_name','import_source','imported_preferences','chrome_settings_version','imported_extension_pins','shortcuts');
+            UPDATE extensions SET enabled=0; DELETE FROM extension_pins; DELETE FROM startup; DELETE FROM site_zoom; DELETE FROM site_blocks;")?;
         tx.commit()?;
         b.profile.refresh_extensions()
     })();

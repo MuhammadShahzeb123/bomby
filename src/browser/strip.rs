@@ -235,7 +235,10 @@ impl Browser {
         self.window
             .connect_size_allocate(clone!(@weak self as b => move |_, size| {
                 if last.replace(size.width()) != size.width() {
-                    glib::idle_add_local_once(clone!(@weak b => move || b.fit_tabs()));
+                    glib::idle_add_local_once(clone!(@weak b => move || {
+                        b.fit_tabs();
+                        b.fit_extension_buttons();
+                    }));
                 }
             }));
         self.strip.viewport.connect_scroll_event(

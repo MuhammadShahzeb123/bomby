@@ -390,7 +390,7 @@ fn settings_version(db: &Store) -> u32 {
     db.get("chrome_settings_version", "").parse().unwrap_or(0)
 }
 
-fn settings(db: &Store, dir: &Path) -> Result<usize> {
+fn settings(db: &Store, dir: &Path, scanned: bool) -> Result<usize> {
     let prefs: Value = serde_json::from_str(&files::text(dir, "Preferences", 32 * MIB)?)?;
     ensure!(prefs.is_object(), "Expected a Preferences object");
     let mut count = 0;
@@ -413,6 +413,10 @@ fn settings(db: &Store, dir: &Path) -> Result<usize> {
     }
     if version < 3 {
         count += crate::session::import_pins(db, &prefs)?;
+    }
+    if scanned && !db.flag("imported_extension_pins", false) {
+        count += extensions::import_pins(db, &prefs)?;
+        db.set("imported_extension_pins", "1")?;
     }
     if version < SETTINGS_VERSION {
         db.set("chrome_settings_version", &SETTINGS_VERSION.to_string())?;
@@ -598,16 +602,7 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
     // Serialize writes before inspecting imported_preferences so that two
     // concurrent imports never upgrade a stale read transaction.
     let tx = rusqlite::Transaction::new_unchecked(&db.0, rusqlite::TransactionBehavior::Immediate)?;
-    if options.settings
-        && (!db.flag("imported_preferences", false) || settings_version(&db) < SETTINGS_VERSION)
-        && dir.join("Preferences").exists()
-    {
-        match section(&db, || settings(&db, dir)) {
-            Ok(n) => report.settings = n,
-            Err(e) => report.issues.push(format!("Settings skipped · {e}")),
-        }
-    }
-    report.display = db.get("display_name", &report.profile);
+    let mut scanned = false;
     if options.bookmarks {
         for (file, label) in [
             ("Bookmarks", "Bookmarks"),
@@ -639,6 +634,7 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
     if options.extensions {
         match extensions::scan(dir) {
             Ok(items) => {
+                scanned = true;
                 for item in items {
                     match item.result {
                         Ok(ext) => {
@@ -655,6 +651,18 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
             Err(e) => report.issues.push(format!("Extensions skipped · {e}")),
         }
     }
+    if options.settings
+        && (!db.flag("imported_preferences", false)
+            || settings_version(&db) < SETTINGS_VERSION
+            || (scanned && !db.flag("imported_extension_pins", false)))
+        && dir.join("Preferences").exists()
+    {
+        match section(&db, || settings(&db, dir, scanned)) {
+            Ok(n) => report.settings = n,
+            Err(e) => report.issues.push(format!("Settings skipped · {e}")),
+        }
+    }
+    report.display = db.get("display_name", &report.profile);
     tx.commit()?;
     Ok(report)
 }
@@ -741,7 +749,7 @@ mod tests {
             "custom_links":{"list":[{"title":"Local shortcut","url":"https://example.org"}]}
         });
         fs::write(dir.join("Preferences"), value.to_string()).unwrap();
-        assert_eq!(settings(&db, &dir).unwrap(), 3);
+        assert_eq!(settings(&db, &dir, false).unwrap(), 3);
         assert_eq!(db.get("display_name", ""), "Local");
         assert!(!db.flag("show_home", true));
         assert_eq!(db.get(Microphone.key(), ""), "");
@@ -751,7 +759,7 @@ mod tests {
             [("https://example.org".into(), Notifications)]
         );
         crate::permission::reset(&db, "https://example.org", Notifications).unwrap();
-        assert_eq!(settings(&db, &dir).unwrap(), 0);
+        assert_eq!(settings(&db, &dir, false).unwrap(), 0);
         assert!(crate::permission::list(&db, "").unwrap().is_empty());
         fs::remove_dir_all(&dir).unwrap();
     }
