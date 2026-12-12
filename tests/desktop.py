@@ -856,8 +856,13 @@ if __name__ == "__main__":
         sites()
         failures()
         shortcuts()
+        # A newly closed secondary window can still own the keyboard.
+        # Explicitly activate the original window before sending Ctrl+N.
+        page("History")
         bookmarks()
+        page("History")
         permissions()
+        page("History")
         assert before == checksums()
         key("ctrl+shift+w")
         assert app.wait(timeout=12) == 0
