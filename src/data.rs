@@ -221,6 +221,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS transfers(path TEXT PRIMARY KEY, stamp INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS startup(position INTEGER PRIMARY KEY, url TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS site_zoom(host TEXT PRIMARY KEY, percent INTEGER NOT NULL CHECK(percent BETWEEN 30 AND 500));
+            CREATE TABLE IF NOT EXISTS site_blocks(origin TEXT NOT NULL, permission TEXT NOT NULL, PRIMARY KEY(origin,permission));
             COMMIT;")?;
         Ok(Self(db))
     }

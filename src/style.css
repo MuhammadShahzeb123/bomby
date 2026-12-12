@@ -157,3 +157,6 @@ dialog button.suggested-action { background: #175ccd; color: white; border: none
 #extension-menu button { min-height: 36px; border-radius: 9px; padding: 0 11px; }
 #extension-menu button.icon { min-width: 32px; min-height: 32px; padding: 0; }
 #extension-menu separator { margin: 3px 8px; }
+.bomby.popup#permission button { min-height: 32px; border-radius: 17px; padding: 0 13px; }
+.bomby.popup#permission button:disabled { opacity: .48; }
+.bomby #bar #capture { border-radius: 16px; padding: 0 12px; font-weight: 600; }

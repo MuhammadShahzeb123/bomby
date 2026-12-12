@@ -50,7 +50,7 @@ fn reset(b: &Rc<Browser>) {
         let db = &b.profile.db;
         let tx = db.0.unchecked_transaction()?;
         tx.execute_batch("DELETE FROM prefs WHERE key NOT IN ('display_name','import_source','imported_preferences');
-            UPDATE extensions SET enabled=0; DELETE FROM startup; DELETE FROM site_zoom;")?;
+            UPDATE extensions SET enabled=0; DELETE FROM startup; DELETE FROM site_zoom; DELETE FROM site_blocks;")?;
         tx.commit()?;
         b.profile.refresh_extensions()
     })();
@@ -255,6 +255,14 @@ fn privacy(b: &Rc<Browser>, pane: &gtk::Box) {
     sites.connect_clicked(clone!(@weak b => move |_| b.show_page("bomby://settings/sites")));
     heading(pane, "Site settings");
     let area = group(pane);
+    let permissions = button(
+        &area,
+        "Site permissions",
+        "Embedded sign-ins, location, notifications, camera and microphone.",
+        "Manage permissions",
+    );
+    permissions
+        .connect_clicked(clone!(@weak b => move |_| b.show_page("bomby://settings/permissions")));
     toggle(
         b,
         &area,

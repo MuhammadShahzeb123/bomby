@@ -3,6 +3,7 @@ mod addons;
 mod failure;
 mod location;
 mod navigation;
+mod permissions;
 mod strip;
 mod web;
 

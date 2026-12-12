@@ -136,6 +136,9 @@ impl Browser {
                 self.location.address.select_region(0, -1);
             }
             "fullscreen" | "stop" if self.fullscreen.get() => self.exit_fullscreen(),
+            "fullscreen" if self.location.capture.is_visible() => {
+                self.notify("Stop camera and microphone access before hiding the toolbar.");
+            }
             "fullscreen" => self.window.fullscreen(),
             "back" | "forward" => self.travel(name == "forward"),
             "home" => {

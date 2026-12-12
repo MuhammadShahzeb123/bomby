@@ -7,6 +7,7 @@ mod extensions;
 mod files;
 mod glass;
 mod home;
+mod permission;
 mod profile;
 mod settings;
 mod takeout;

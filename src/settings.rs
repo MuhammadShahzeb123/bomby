@@ -4,6 +4,7 @@ mod addons;
 mod library;
 mod migration;
 mod options;
+mod permissions;
 mod sites;
 
 use crate::{browser::Browser, data, dialogs, ui};
@@ -41,6 +42,7 @@ const SECTIONS:&[Section]=&[
     section("import","Import browser data","download","Chrome and Chromium profiles, bookmarks, history, settings, extensions and Google Takeout"),
     section("autofill","Autofill and passwords","key","Password manager, contact details, passkeys and desktop keyring"),
     section("privacy","Privacy and security","shield","Clear browsing data, cookies, site permissions, JavaScript, images, full screen, tracking prevention and history"),
+    section("permissions","Site permissions","shield","Ask or block location, camera, microphone, notifications and embedded sign-ins"),
     section("sites","Site data","site","View, search and delete cookies, local storage, cache and service workers by website"),
     section("performance","Performance","gauge","Memory saver, unload background tabs, preloading, page cache and smooth scrolling"),
     section("appearance","Appearance","paint","Color theme, light and dark mode, Liquid Glass, new tab, shortcuts, toolbar, home button and bookmarks bar"),
@@ -150,7 +152,7 @@ fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
     sidebar.set_widget_name("navigation");
     let mut rows = Vec::new();
     for section in SECTIONS {
-        if section.key == "sites" {
+        if matches!(section.key, "sites" | "permissions") {
             continue;
         }
         if matches!(section.key, "languages" | "extensions") {
@@ -168,7 +170,8 @@ fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
         ui::class(
             &btn,
             "selected",
-            section.key == current || (section.key == "privacy" && current == "sites"),
+            section.key == current
+                || (section.key == "privacy" && matches!(current, "sites" | "permissions")),
         );
         sidebar.pack_start(&btn, false, false, 0);
     }
@@ -260,6 +263,7 @@ fn settings_search_ranks_titles_before_descriptions() {
     assert_eq!(matching("hardware ACCELERATION")[0].key, "system");
     assert_eq!(matching("cookies")[0].key, "privacy");
     assert_eq!(matching("import")[0].key, "import");
+    assert_eq!(matching("microphone")[0].key, "permissions");
 }
 fn fill(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
     if let Some(section) = SECTIONS.iter().find(|s| s.key == key) {
@@ -268,6 +272,7 @@ fn fill(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
     match key {
         "profiles" => migration::profiles(b, pane),
         "sites" => sites::render(b, pane),
+        "permissions" => permissions::render(b, pane),
         "import" => migration::import_page(b, pane),
         "extensions" => addons::render(b, pane),
         _ => options::render(b, pane, key),

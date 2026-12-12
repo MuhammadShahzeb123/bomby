@@ -44,9 +44,11 @@ impl Browser {
         }
         .build();
         web.set_zoom_level(self.profile.zoom());
+        self.permissions(&web);
         web.connect_enter_fullscreen(
             clone!(@weak self as b, @weak tab => @default-return true, move |w| {
-                if !b.is_active(&tab) || tab.web().as_ref() != Some(w) || !b.window.is_active() {
+                if !b.is_active(&tab) || tab.web().as_ref() != Some(w)
+                    || !b.window.is_active() || b.location.capture.is_visible() {
                     return true;
                 }
                 b.site_fullscreen.set(true);

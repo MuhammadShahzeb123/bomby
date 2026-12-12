@@ -421,6 +421,7 @@ impl Browser {
         self.strip.row.remove(&tab.tag);
         self.stack.remove(&tab.body);
         tab.reset();
+        self.capture_status();
         let n = self.tabs.borrow().len();
         if n == 0 {
             self.window.close();

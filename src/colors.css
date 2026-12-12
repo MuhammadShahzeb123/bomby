@@ -74,3 +74,6 @@ ROOT.popup menuitem:disabled { color: @disabled; }
 ROOT.solid-csd decoration { border-color: @frame; box-shadow: none; }
 ROOT.popup entry image, ROOT #local-page entry image { color: @subtle; }
 ROOT #connection-error drawingarea { color: @accent; }
+ROOT.popup#permission drawingarea { color: @accent; }
+ROOT #bar #capture { background: @action; color: @surface; }
+ROOT #bar #capture:hover { background: @accent; }

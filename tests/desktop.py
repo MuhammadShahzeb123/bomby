@@ -160,6 +160,22 @@ class Site(http.server.BaseHTTPRequestHandler):
         if self.path == "/unload":
             self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        if self.path == "/permissions":
+            self.wfile.write(b"""<title>Permission fixture</title><body>
+                <style>body{display:grid;grid-template-columns:1fr 1fr;height:92vh}</style>
+                <button id="loc">Request location</button><button id="notice">Notify</button>
+                <script>
+                loc.onclick = () => navigator.geolocation.getCurrentPosition(
+                    () => document.title = "Unexpected location grant",
+                    () => document.title = "Location blocked");
+                notice.onclick = async () => {
+                    if (!window.Notification) return document.title = "Notifications unavailable";
+                    const answer = await Notification.requestPermission();
+                    document.title = "Notification " + answer;
+                    if (answer === "granted") new Notification("Local test message");
+                };
+                </script>""")
+            return
         if self.path == "/unload":
             self.wfile.write(b"""<script>
                 const visits = +(localStorage.loads || 0) + 1;
@@ -647,6 +663,45 @@ def failures():
     print("Blocked an untrusted certificate and retried an offline page without logging failures.")
 
 
+def permissions():
+    key("ctrl+n")
+    page("New tab")
+    navigate(server_url + "/permissions")
+    win = page("Permission fixture")
+    x("mousemove", "--window", win, 260, 385, "click", 1)
+    element("Allow this page or its embedded content to use your location?", "label")
+    click("Always block")
+    page("Location blocked")
+    check = "SELECT origin,permission FROM site_blocks"
+    assert query("Default", check) == [(server_url, "ask_location")]
+    key("ctrl+r")
+    page("Permission fixture")
+    x("mousemove", "--window", win, 260, 385, "click", 1)
+    page("Location blocked")
+    navigate("bomby://settings/permissions")
+    page("Settings")
+    click("Reset Location for " + server_url)
+    assert not query("Default", check)
+    navigate(server_url + "/permissions")
+    win = page("Permission fixture")
+    x("mousemove", "--window", win, 850, 385, "click", 1)
+    allow = element("Allow", "push button")
+    wait(lambda: allow.get_state_set().contains(Atspi.StateType.SENSITIVE), "notification choice")
+    click("Allow")
+    page("Notification granted")
+    assert not query("Default", check)
+    key("ctrl+shift+n")
+    page("New tab", True)
+    navigate(server_url + "/permissions")
+    win = page("Permission fixture", True)
+    x("mousemove", "--window", win, 260, 385, "click", 1)
+    page("Location blocked", True)
+    key("ctrl+shift+w")
+    page("Notification granted")
+    key("ctrl+shift+w")
+    print("Blocked location, reset a site rule, allowed a test notification and checked private isolation.")
+
+
 if __name__ == "__main__":
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -662,6 +717,7 @@ if __name__ == "__main__":
         unloading()
         sites()
         failures()
+        permissions()
         assert before == checksums()
         key("ctrl+shift+w")
         assert app.wait(timeout=12) == 0

@@ -7,6 +7,7 @@ pub(super) struct Location {
     pub account: Button,
     pub menu: gtk::MenuButton,
     pub home: Button,
+    pub capture: Button,
     pub extensions: Button,
     pub downloads: Button,
     pub bookmarks: gtk::Box,
@@ -15,7 +16,7 @@ pub(super) struct Location {
     back: Button,
     forward: Button,
     reload: Button,
-    site: Button,
+    pub(super) site: Button,
     star: Button,
     omni: gtk::Box,
     progress: gtk::ProgressBar,
@@ -81,6 +82,13 @@ impl Location {
             bar.add(button);
         }
         bar.pack_start(&center, true, true, 6);
+        let capture = Button::new();
+        capture.set_widget_name("capture");
+        capture.set_tooltip_text(Some(
+            "Stop camera and microphone access in all tabs of this window",
+        ));
+        capture.set_no_show_all(true);
+        bar.add(&capture);
         bar.add(&extensions);
         bar.add(&downloads);
         bar.add(&gtk::Separator::new(Vertical));
@@ -118,6 +126,7 @@ impl Location {
             home,
             extensions,
             downloads,
+            capture,
             bookmarks,
             challenge,
             dismiss,
@@ -152,6 +161,9 @@ impl Location {
 
 impl Browser {
     pub(super) fn bind_location(self: &Rc<Self>) {
+        self.location
+            .capture
+            .connect_clicked(clone!(@weak self as b => move |_| b.stop_capture()));
         let entry = &self.location.address;
         entry.connect_activate(clone!(@weak self as b => move |e| {
             b.location.editing.set(false);
@@ -327,6 +339,9 @@ impl Browser {
         self.sync_location(false);
     }
     pub(super) fn sync_location(&self, force: bool) {
+        if self.location.capture.is_visible() {
+            self.capture_status();
+        }
         let Some(tab) = self.active() else {
             return;
         };
@@ -451,6 +466,12 @@ impl Browser {
             b.show_page("bomby://settings/sites");
         }));
         content.add(&data);
+        let permissions = Button::with_label("Site permissions");
+        permissions.connect_clicked(clone!(@weak self as b, @weak pop => move |_| {
+            pop.popdown();
+            b.show_page("bomby://settings/permissions");
+        }));
+        content.add(&permissions);
         let settings = Button::with_label("Privacy and site settings");
         settings.connect_clicked(clone!(@weak self as b, @weak pop => move |_| {
             pop.popdown();
