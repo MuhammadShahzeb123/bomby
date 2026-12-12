@@ -10,6 +10,7 @@ pub(super) struct Location {
     pub capture: Button,
     pub extensions: Button,
     pub downloads: Button,
+    pub reading: Button,
     pub bookmarks: gtk::Box,
     pub challenge: gtk::Box,
     dismiss: Button,
@@ -42,6 +43,7 @@ impl Location {
         menu.style_context().add_class("icon");
         let extensions = ui::icon("extensions", 19, "Extensions", "win.extension-menu");
         let downloads = ui::icon("download", 19, "Downloads  ·  Ctrl+J", "win.downloads");
+        let reading = ui::icon("reading", 19, "Reading list", "win.reading");
         let omni = gtk::Box::new(Horizontal, 6);
         omni.set_widget_name("omnibox");
         let address = Entry::new();
@@ -91,11 +93,12 @@ impl Location {
         bar.add(&capture);
         bar.add(&extensions);
         bar.add(&downloads);
+        bar.add(&reading);
         bar.add(&gtk::Separator::new(Vertical));
         bar.add(&account);
         bar.add(&menu);
         bar.show_all();
-        for button in [&home, &downloads, &extensions] {
+        for button in [&home, &downloads, &extensions, &reading] {
             button.set_no_show_all(true);
         }
         let bookmarks = gtk::Box::new(Horizontal, 4);
@@ -126,6 +129,7 @@ impl Location {
             home,
             extensions,
             downloads,
+            reading,
             capture,
             bookmarks,
             challenge,
@@ -351,6 +355,9 @@ impl Browser {
             tab.url()
         };
         let loc = &self.location;
+        if let Some(panel) = self.reading.get() {
+            panel.update_tab(self, &url);
+        }
         let web = tab.web();
         let title = tab.label.text();
         let new_title = format!(

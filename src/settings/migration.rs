@@ -228,7 +228,7 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
     let takeout = button(
         &google,
         "Google Takeout",
-        "Export Chrome bookmarks or browsing history from your account.",
+        "Export Chrome bookmarks, history, reading list and settings.",
         "Open Takeout",
     );
     takeout.connect_clicked(
@@ -323,7 +323,7 @@ pub(super) fn import_page(b: &Rc<Browser>, pane: &gtk::Box) {
     reports(b, pane);
     heading(pane, "Import an export file");
     let area = group(pane);
-    let file=button(&area,"Add to this profile","Choose a Google Takeout ZIP, HTML or JSON. Add bookmarks, history and supported display or language preferences. Keep local edits.","Choose file…");
+    let file=button(&area,"Add to this profile","Choose a Google Takeout ZIP, HTML or JSON to import bookmarks, history, reading list and supported preferences.","Choose file…");
     file.connect_clicked(clone!(@weak b => move |_| dialogs::import(&b)));
     let export = button(
         &area,

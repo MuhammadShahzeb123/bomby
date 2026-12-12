@@ -27,6 +27,7 @@ pub struct Counts {
     pub bookmarks: usize,
     pub history: usize,
     pub settings: usize,
+    pub reading: usize,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +49,14 @@ struct ExportedLinks {
 enum Export {
     Pages(List),
     Preferences,
+    Reading,
+}
+
+fn reading_file(name: &str) -> bool {
+    matches!(
+        name,
+        "ReadingList.html" | "Reading List.html" | "Reading_List.html"
+    )
 }
 
 // Takeout encodes PreferenceSpecifics.value as a JSON string. Accept only
@@ -114,8 +123,33 @@ fn archive_entry(name: &str) -> Option<Export> {
             Some(Export::Pages(List::History))
         }
         "SyncSettings.json" | "Settings.json" => Some(Export::Preferences),
+        name if reading_file(name) => Some(Export::Reading),
         _ => None,
     }
+}
+
+// Chrome exports the reading list as HTML. No code, images or external
+// resources are loaded. Only import links the user can visit in Bomby.
+fn reading_list(db: &Store, text: &str) -> Result<usize> {
+    let data = text.trim_start_matches('\u{feff}').trim_start();
+    ensure!(
+        data.starts_with('<'),
+        "Choose a Chrome reading list HTML file."
+    );
+    let doc = Html::parse_document(data);
+    let mut count = 0;
+    for link in doc.select(&Selector::parse("a[href]").unwrap()) {
+        let Some(url) = link.value().attr("href").and_then(chrome::importable) else {
+            continue;
+        };
+        let stamp = link
+            .value()
+            .attr("add_date")
+            .and_then(|v| v.parse::<i64>().ok());
+        count +=
+            usize::from(db.save_reading(url.as_str(), &link.text().collect::<String>(), stamp)?);
+    }
+    Ok(count)
 }
 
 fn folder(link: ElementRef<'_>) -> (String, bool) {
@@ -171,10 +205,15 @@ impl Store {
         );
         let text = read_text(reader)?;
         let mut counts = Counts::default();
-        if path
+        let name = path
             .file_name()
-            .is_some_and(|s| s == "SyncSettings.json" || s == "Settings.json")
-        {
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        if reading_file(name) {
+            let tx = self.0.unchecked_transaction()?;
+            counts.reading = reading_list(self, &text)?;
+            tx.commit()?;
+        } else if matches!(name, "SyncSettings.json" | "Settings.json") {
             let tx = self.0.unchecked_transaction()?;
             counts.settings = import_preferences(self, &text)?;
             tx.commit()?;
@@ -222,6 +261,10 @@ impl Store {
                 .context("Chrome export exceeds 256 MiB.")?;
             if expected == Export::Preferences {
                 counts.settings += import_preferences(self, &text)?;
+                continue;
+            }
+            if expected == Export::Reading {
+                counts.reading += reading_list(self, &text)?;
                 continue;
             }
             let (list, count) = self.import_contents(&text)?;
@@ -356,6 +399,40 @@ mod tests {
         );
         let second = db.import_archive(data).unwrap();
         assert_eq!((second.bookmarks, second.history), (0, 0));
+    }
+
+    #[test]
+    fn exported_reading_list_is_a_separate_collection_and_never_opens_links() {
+        let db = Store::open(None).unwrap();
+        let html = r#"<!doctype html><body>
+            <a href="https://docs.example/about">Read <b>this</b> &amp; that</a>
+            <a href="https://docs.example/about">Duplicate</a>
+            <a href="data:text/html,test">Skipped</a>
+            <a href="https://docs.example/?access_token=demo">Skipped</a>
+            <a href="../page">Skipped</a>"#;
+        let archive = zip(&[
+            ("Takeout/Chrome/Reading List.html", html),
+            ("Takeout/Another/Reading List.html", "ignored"),
+            ("Takeout/Chrome/../ReadingList.html", "ignored"),
+        ]);
+        let counts = db.import_archive(archive.clone()).unwrap();
+        assert_eq!(
+            (counts.reading, counts.bookmarks, counts.history),
+            (1, 0, 0)
+        );
+        let saved = db.reading_items("", 50).unwrap();
+        assert_eq!(saved[0].title, "Read this & that");
+        assert!(!saved[0].is_read);
+        db.mark_reading(&saved[0].url, true).unwrap();
+        assert_eq!(db.import_archive(archive).unwrap().reading, 0);
+        assert!(db.reading_items("", 50).unwrap()[0].is_read);
+        let folder = files::fixture("reading");
+        let path = folder.join("ReadingList.html");
+        std::fs::write(&path, LINKS).unwrap();
+        assert_eq!(db.import_file(&path).unwrap().reading, 1);
+        std::fs::remove_dir_all(&folder).unwrap();
+        assert!(db.pages(List::Bookmarks, "", 1).unwrap().is_empty());
+        assert!(db.pages(List::History, "", 1).unwrap().is_empty());
     }
 
     #[test]

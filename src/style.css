@@ -166,3 +166,22 @@ dialog button.suggested-action { background: #175ccd; color: white; border: none
 #timing .timing-value { font-weight: 600; font-feature-settings: "tnum"; }
 #timing progressbar { margin-bottom: 5px; }
 #timing trough, #timing progress { min-height: 4px; border: 0; border-radius: 2px; }
+
+/* The reading panel shares control sizes and typography with the toolbar. */
+#page-split > separator { min-width: 1px; border: 0; background-image: none; }
+#reading-panel #reading-head { padding: 11px 9px 9px 18px; }
+#reading-panel entry {
+    margin: 0 14px; padding: 0 13px; min-height: 34px;
+    border: 1px solid; border-radius: 18px; box-shadow: none; text-shadow: none;
+}
+#reading-panel entry image { margin-right: 7px; }
+#reading-panel #reading-save {
+    margin: 12px 14px 5px; padding: 0 14px; min-height: 35px;
+    font-size: 13px; font-weight: 600; border-radius: 20px;
+}
+#reading-panel #reading-items { margin: 0 9px 13px; }
+#reading-panel .reading-group { margin: 14px 10px 6px; font-size: 13px; font-weight: 600; }
+#reading-panel .article { padding: 9px 10px; border-radius: 12px; }
+#reading-panel .reading-title { font-size: 14px; font-weight: 500; }
+#reading-panel #reading-items button.icon { min-width: 28px; min-height: 28px; }
+#reading-backdrop { background-color: rgba(13, 24, 43, .32); }

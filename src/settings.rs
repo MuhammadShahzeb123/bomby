@@ -49,7 +49,7 @@ const SECTIONS:&[Section]=&[
     section("permissions","Site permissions","shield","Ask or block location, camera, microphone, notifications and embedded sign-ins"),
     section("sites","Site data","site","View, search and delete cookies, local storage, cache and service workers by website"),
     section("performance","Performance","gauge","Memory saver, unload background tabs, preloading, page cache and smooth scrolling"),
-    section("appearance","Appearance","paint","Color theme, light and dark mode, Liquid Glass, new tab, shortcuts, toolbar, home button and bookmarks bar"),
+    section("appearance","Appearance","paint","Color theme, light and dark mode, Liquid Glass, new tab, shortcuts, toolbar, home button, reading list and bookmarks bar"),
     section("shortcuts","New tab shortcuts","home","Add, edit and reorder custom website links on new tabs"),
     section("search","Search engine","search","Default search provider, Google, DuckDuckGo, Bing, Brave, address suggestions and CAPTCHA help"),
     section("default","Default browser","window","Use Bomby for web links"),

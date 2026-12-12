@@ -362,6 +362,7 @@ impl Browser {
         tab
     }
     pub(super) fn activate(self: &Rc<Self>, tab: &Rc<Tab>) {
+        self.dismiss_reading_drawer();
         if self.fullscreen.get() && !self.is_active(tab) {
             self.exit_fullscreen();
         }
@@ -537,6 +538,7 @@ impl Browser {
             ("New tab to the right", "new"),
             ("Reload", "reload"),
             ("Duplicate", "duplicate"),
+            ("Add tab to reading list", "read"),
             (pin, "pin"),
             (if muted { "Unmute tab" } else { "Mute tab" }, "mute"),
             ("Unload tab", "unload"),
@@ -545,8 +547,12 @@ impl Browser {
             ("Close tabs to the right", "right"),
             ("Reopen closed tab", "restore"),
         ] {
+            if action == "read" && self.profile.private() {
+                continue;
+            }
             let item = gtk::MenuItem::with_label(text);
             item.set_sensitive(match action {
+                "read" => self.can_save_reading(tab),
                 "mute" => tab.web().is_some(),
                 "unload" => self.can_unload(tab),
                 "reload" => tab.web().is_some() || tab.retry.borrow().is_some(),
@@ -568,6 +574,7 @@ impl Browser {
                     b.move_to(&tab, 0);
                 }
                 "close" => b.close_tab(&tab),
+                "read" => b.save_reading(&tab),
                 "unload" => b.unload(Some(&tab)),
                 "restore" => b.act("restore"),
                 "mute" => {

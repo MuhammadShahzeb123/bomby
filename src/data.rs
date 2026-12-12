@@ -219,6 +219,10 @@ impl Store {
             CREATE TRIGGER IF NOT EXISTS remove_bookmark_paths AFTER DELETE ON pages WHEN old.list='Bookmarks'
                 BEGIN DELETE FROM bookmark_paths WHERE url=old.url; END;
             CREATE TABLE IF NOT EXISTS transfers(path TEXT PRIMARY KEY, stamp INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS reading_list(
+                url TEXT PRIMARY KEY, title TEXT NOT NULL, stamp INTEGER NOT NULL,
+                is_read INTEGER NOT NULL DEFAULT 0 CHECK(is_read IN (0,1)));
+            CREATE INDEX IF NOT EXISTS reading_order ON reading_list(is_read,stamp DESC);
             CREATE TABLE IF NOT EXISTS startup(position INTEGER PRIMARY KEY, url TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS site_zoom(host TEXT PRIMARY KEY, percent INTEGER NOT NULL CHECK(percent BETWEEN 30 AND 500));
             CREATE TABLE IF NOT EXISTS site_blocks(origin TEXT NOT NULL, permission TEXT NOT NULL, PRIMARY KEY(origin,permission));

@@ -11,6 +11,7 @@ impl Browser {
             ("history", "<Control>h"),
             ("downloads", "<Control>j"),
             ("bookmarks", "<Control><Shift>o"),
+            ("reading", ""),
             ("bookmarks-bar", "<Control><Shift>b"),
             ("extensions", ""),
             ("extension-menu", ""),
@@ -132,10 +133,12 @@ impl Browser {
                 }
             }
             "focus" => {
+                self.dismiss_reading_drawer();
                 self.location.address.grab_focus();
                 self.location.address.select_region(0, -1);
             }
             "fullscreen" | "stop" if self.fullscreen.get() => self.exit_fullscreen(),
+            "stop" if self.reading.get().is_some_and(|p| p.is_drawer()) => self.toggle_reading(),
             "fullscreen" if self.location.capture.is_visible() => {
                 self.notify("Stop camera and microphone access before hiding the toolbar.");
             }
@@ -150,6 +153,7 @@ impl Browser {
                 }
             }
             "profiles" => self.profile_menu(),
+            "reading" => self.toggle_reading(),
             "menu" => self.location.menu.set_active(true),
             "site" => self.site_info(),
             "extension-menu" => self.extensions_menu(),
@@ -318,6 +322,7 @@ impl Browser {
             ("history", "History", "history"),
             ("downloads", "Downloads", "download"),
             ("bookmarks", "Bookmarks", "bookmark"),
+            ("reading", "Reading list", "reading"),
             ("bookmarks-bar", bar, "bar"),
             ("extensions", "Extensions", "extensions"),
             ("import", "Import Chrome profiles", "import"),
@@ -344,7 +349,9 @@ impl Browser {
                     self.zoom_controls(pop, body, web.as_ref());
                     continue;
                 }
-                "import" | "vault" | "contact" | "clear" if self.profile.private() => continue,
+                "import" | "vault" | "contact" | "clear" | "reading" if self.profile.private() => {
+                    continue
+                }
                 _ => {}
             }
             let line = gtk::Box::new(Horizontal, 13);
@@ -362,6 +369,7 @@ impl Browser {
                 }
             }
             let item = Button::new();
+            ui::accessible_name(&item, label);
             item.add(&line);
             item.style_context().add_class("command");
             item.set_sensitive(match name {

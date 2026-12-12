@@ -10,6 +10,7 @@ mod glass;
 mod home;
 mod permission;
 mod profile;
+mod reading;
 mod settings;
 mod shortcuts;
 mod takeout;

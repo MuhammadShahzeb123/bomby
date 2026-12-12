@@ -135,7 +135,11 @@ fn appearance(b: &Rc<Browser>, pane: &gtk::Box) {
         ("tab_search", "Show tab search button", true),
         ("extension_button", "Show extensions button", true),
         ("download_button", "Show downloads button", true),
+        ("reading_button", "Show reading list button", false),
     ] {
+        if key == "reading_button" && b.profile.private() {
+            continue;
+        }
         toggle(b, &section, key, text, "", default);
     }
     let field = Entry::new();

@@ -4,6 +4,7 @@ mod failure;
 mod location;
 mod navigation;
 mod permissions;
+mod reading;
 mod strip;
 mod timing;
 mod web;
@@ -39,6 +40,9 @@ pub struct Browser {
     pub profile: Rc<Profile>,
     strip: Strip,
     location: Location,
+    overlay: gtk::Overlay,
+    split: gtk::Paned,
+    reading: std::cell::OnceCell<reading::Panel>,
     stack: gtk::Stack,
     tabs: RefCell<Vec<Rc<Tab>>>,
     pub notice: Label,
@@ -93,7 +97,10 @@ impl Browser {
         notice.set_line_wrap(true);
         notice.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
         notice.set_no_show_all(true);
-        overlay.add(&stack);
+        let split = gtk::Paned::new(Horizontal);
+        split.set_widget_name("page-split");
+        split.pack1(&stack, true, true);
+        overlay.add(&split);
         overlay.add_overlay(&notice);
         overlay.set_overlay_pass_through(&notice, true);
         let toolbar = gtk::Box::new(Vertical, 0);
@@ -108,6 +115,9 @@ impl Browser {
             profile,
             strip,
             location,
+            overlay,
+            split,
+            reading: Default::default(),
             stack,
             notice,
             tabs: Default::default(),
@@ -125,6 +135,9 @@ impl Browser {
                     let active = event.new_window_state().contains(full);
                     b.fullscreen.set(active);
                     toolbar.set_visible(!active);
+                    if let Some(panel) = b.reading.get() {
+                        panel.fullscreen(&b, active);
+                    }
                     if active {
                         let origin = b
                             .current()
@@ -328,6 +341,13 @@ impl Browser {
     }
     fn preferences(self: &Rc<Self>, key: Option<&str>) {
         let db = &self.profile.db;
+        if matches!(key, None | Some("reading_button" | "reset")) {
+            let pinned = !self.profile.private() && db.flag("reading_button", false);
+            self.location.reading.set_visible(pinned);
+            if let Some(panel) = self.reading.get() {
+                panel.pinned(pinned);
+            }
+        }
         let theme = db.get("theme", "system");
         let system_dark = gtk::Settings::default().is_some_and(|s| {
             s.is_gtk_application_prefer_dark_theme()
@@ -474,6 +494,7 @@ impl Browser {
         }
     }
     pub fn navigate(self: &Rc<Self>, input: &str) {
+        self.dismiss_reading_drawer();
         if let Some(tab) = self.active() {
             self.render(&tab, input);
             if tab.is_new() {

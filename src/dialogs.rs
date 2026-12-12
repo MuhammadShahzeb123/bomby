@@ -101,11 +101,7 @@ pub fn import(b: &Rc<Browser>) {
     let Some(dir) = b.profile.dir.clone() else {
         return b.notify("Open a regular profile to import browser data.");
     };
-    let Some(path) = choose(
-        b,
-        "Choose a Google Takeout ZIP or bookmark or history export",
-        false,
-    ) else {
+    let Some(path) = choose(b, "Choose a Google Takeout ZIP or Chrome export", false) else {
         return;
     };
     b.notify("Importing…");
@@ -117,13 +113,16 @@ pub fn import(b: &Rc<Browser>) {
         match result {
             Ok(Ok(counts)) => {
                 b.changed("bookmarks");
+                if counts.reading > 0 {
+                    b.reading_changed();
+                }
                 if counts.settings > 0 {
                     b.changed("language");
                     b.changed("zoom");
                 }
                 b.notify(&format!(
-                    "Added {} bookmarks, {} history entries and {} settings.",
-                    counts.bookmarks, counts.history, counts.settings
+                    "Added {} bookmarks, {} history entries, {} reading list items and {} settings.",
+                    counts.bookmarks, counts.history, counts.reading, counts.settings
                 ));
             }
             Ok(Err(e)) => b.notify(&format!("Import failed · {e}")),

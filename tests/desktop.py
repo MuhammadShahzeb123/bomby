@@ -154,6 +154,8 @@ def seed(server_url):
         """)
     with zipfile.ZipFile(HOME / "takeout.zip", "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("Takeout/Chrome/Bookmarks.html", BOOKMARKS)
+        z.writestr("Takeout/Chrome/Reading List.html",
+                   f'<!doctype html><a href="{server_url}/alpha">Saved story</a>')
         z.writestr("Takeout/Chrome/BrowserHistory.json", json.dumps({
             "Browser History": [{"url": "https://history.example/", "title": "Archive"}]}))
         z.writestr("Takeout/Chrome/SyncSettings.json", json.dumps({
@@ -512,7 +514,7 @@ def archive():
                    check=True, timeout=15)
     page("Settings")
     click("Choose file…")
-    window("Choose a Google Takeout ZIP or bookmark or history export")
+    window("Choose a Google Takeout ZIP or Chrome export")
     element("Open", "push button")
     time.sleep(.5)
     key("ctrl+l", "ctrl+a")
@@ -523,6 +525,7 @@ def archive():
          [("Bookmarks",), ("History",)], "Takeout ZIP import")
     assert query("Archive", "SELECT folder FROM bookmark_paths") == [("Tools",)]
     assert query("Archive", "SELECT value FROM prefs WHERE key='show_home'") == [("0",)]
+    assert query("Archive", "SELECT title,is_read FROM reading_list") == [("Saved story", 0)]
     page("Settings")
     key("ctrl+f")
     x("type", "--delay", 15, "hardware acceleration")
@@ -531,9 +534,34 @@ def archive():
     element("Use graphics acceleration when available", "label")
     key("alt+Left")
     element("Import into separate profiles", "label")
+    key("alt+f")
+    click("Reading list")
+    element("Unread", "label")
+    click("Pin reading list to toolbar")
+    click("Mark as read · Saved story")
+    element("Read", "label")
+    click("Mark as unread · Saved story")
+    click("Open saved page · Saved story")
+    page("Alpha")
+    assert query("Archive", "SELECT is_read FROM reading_list") == [(1,)]
+    navigate(server_url + "/bravo")
+    page("Bravo")
+    click("Add current tab")
+    element("Open saved page · Bravo", "push button")
+    fill("Search reading list", "nothing123")
+    element("No saved pages match your search.", "label")
+    fill("Search reading list", "story")
+    element("Open saved page · Saved story", "push button")
+    click("Close reading list")
+    click("Reading list")
+    click("Unpin reading list from toolbar")
+    click("Close reading list")
+    assert query("Archive", "SELECT title,is_read FROM reading_list ORDER BY title") == [
+        ("Bravo",0), ("Saved story",1)]
+    assert not query("Default", "SELECT * FROM reading_list")
     key("ctrl+shift+w")
     page("History")
-    print("Takeout ZIP picker, setting, folder, history and keyboard settings search passed.")
+    print("Takeout ZIP, settings search, reading list, pinning and per-profile read states passed.")
 
 
 def preferences(name, **prefs):
