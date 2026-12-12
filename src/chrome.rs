@@ -387,15 +387,64 @@ fn provider(prefs: &Value) -> Option<&'static str> {
 fn settings(db: &Store, dir: &Path) -> Result<usize> {
     let prefs: Value = serde_json::from_str(&files::text(dir, "Preferences", 32 * MIB)?)?;
     ensure!(prefs.is_object(), "Expected a Preferences object");
-    if let Some(name) = prefs["profile"]["name"]
-        .as_str()
-        .map(|s| files::clean(s, 64))
-        .filter(|s| !s.is_empty())
-    {
-        db.set("display_name", &name)?;
+    let mut count = 0;
+    if !db.flag("imported_preferences", false) {
+        if let Some(name) = prefs["profile"]["name"]
+            .as_str()
+            .map(|s| files::clean(s, 64))
+            .filter(|s| !s.is_empty())
+        {
+            db.set("display_name", &name)?;
+        }
+        count += apply_preferences(db, &prefs)? + site_zoom(db, &prefs)?;
+        db.set("imported_preferences", "1")?;
     }
-    let count = apply_preferences(db, &prefs)? + site_zoom(db, &prefs)?;
-    db.set("imported_preferences", "1")?;
+    // A profile migrated by an older Bomby can receive newly supported
+    // settings once without replaying preferences the user already changed.
+    if db.get("chrome_settings_version", "") != "2" {
+        count += crate::shortcuts::import(db, &prefs)? + blocked_permissions(db, &prefs)?;
+        db.set("chrome_settings_version", "2")?;
+    }
+    Ok(count)
+}
+
+fn blocked_permissions(db: &Store, prefs: &Value) -> Result<usize> {
+    use crate::permission::Permission::*;
+    let profile = &prefs["profile"];
+    let mut count = 0;
+    for (key, kind) in [
+        ("media_stream_camera", Camera),
+        ("media_stream_mic", Microphone),
+        ("geolocation", Location),
+        ("notifications", Notifications),
+    ] {
+        // 2 is CONTENT_SETTING_BLOCK. Neither the global allow setting
+        // nor any per-site grant is a permission to use a device in Bomby.
+        if profile["default_content_setting_values"][key] == 2 {
+            count +=
+                db.0.execute("INSERT OR IGNORE INTO prefs VALUES (?, '0')", [kind.key()])?;
+        }
+        let Some(exceptions) = profile["content_settings"]["exceptions"][key].as_object() else {
+            continue;
+        };
+        let mut insert =
+            db.0.prepare_cached("INSERT OR IGNORE INTO site_blocks VALUES (?,?)")?;
+        for (pair, rule) in exceptions {
+            let Some(site) = pair.strip_suffix(",*") else {
+                continue;
+            };
+            if rule["setting"] != 2 || site.contains('*') || site.len() > 512 {
+                continue;
+            }
+            let Some(url) = data::web_url(site) else {
+                continue;
+            };
+            if url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+                continue;
+            }
+            count += insert.execute(params![url.origin().ascii_serialization(), kind.key()])?;
+        }
+    }
     Ok(count)
 }
 
@@ -538,7 +587,7 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
     // concurrent imports never upgrade a stale read transaction.
     let tx = rusqlite::Transaction::new_unchecked(&db.0, rusqlite::TransactionBehavior::Immediate)?;
     if options.settings
-        && !db.flag("imported_preferences", false)
+        && (!db.flag("imported_preferences", false) || db.get("chrome_settings_version", "") != "2")
         && dir.join("Preferences").exists()
     {
         match section(&db, || settings(&db, dir)) {
@@ -654,6 +703,45 @@ mod tests {
             },
             dest,
         )
+    }
+
+    #[test]
+    fn newly_supported_preferences_preserve_previous_edits_and_never_grant_access() {
+        use crate::permission::Permission::*;
+        let db = Store::open(None).unwrap();
+        let dir = files::fixture("incremental-settings");
+        db.set("imported_preferences", "1").unwrap();
+        db.set("display_name", "Local").unwrap();
+        db.set("show_home", "0").unwrap();
+        let value = serde_json::json!({
+            "profile": {
+                "name":"New", "default_content_setting_values":{"media_stream_camera":2,"media_stream_mic":1},
+                "content_settings":{"exceptions":{
+                    "notifications":{
+                        "https://example.org:443,*":{"setting":2},
+                        "https://allowed.example.org:443,*":{"setting":1},
+                        "https://[*.]other.org,*":{"setting":2},
+                        "https://path.org/path,*":{"setting":2}
+                    }
+                }}
+            },
+            "browser":{"show_home_button":true},
+            "custom_links":{"list":[{"title":"Local shortcut","url":"https://example.org"}]}
+        });
+        fs::write(dir.join("Preferences"), value.to_string()).unwrap();
+        assert_eq!(settings(&db, &dir).unwrap(), 3);
+        assert_eq!(db.get("display_name", ""), "Local");
+        assert!(!db.flag("show_home", true));
+        assert_eq!(db.get(Microphone.key(), ""), "");
+        assert!(!Camera.can_ask(&db, "https://other.example"));
+        assert_eq!(
+            crate::permission::list(&db, "").unwrap(),
+            [("https://example.org".into(), Notifications)]
+        );
+        crate::permission::reset(&db, "https://example.org", Notifications).unwrap();
+        assert_eq!(settings(&db, &dir).unwrap(), 0);
+        assert!(crate::permission::list(&db, "").unwrap().is_empty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

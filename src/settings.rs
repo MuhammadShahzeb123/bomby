@@ -7,6 +7,8 @@ mod library;
 mod migration;
 mod options;
 mod permissions;
+mod shortcuts;
+pub(crate) use shortcuts::add as add_shortcut;
 mod sites;
 
 use crate::{browser::Browser, data, dialogs, ui};
@@ -48,6 +50,7 @@ const SECTIONS:&[Section]=&[
     section("sites","Site data","site","View, search and delete cookies, local storage, cache and service workers by website"),
     section("performance","Performance","gauge","Memory saver, unload background tabs, preloading, page cache and smooth scrolling"),
     section("appearance","Appearance","paint","Color theme, light and dark mode, Liquid Glass, new tab, shortcuts, toolbar, home button and bookmarks bar"),
+    section("shortcuts","New tab shortcuts","home","Add, edit and reorder custom website links on new tabs"),
     section("search","Search engine","search","Default search provider, Google, DuckDuckGo, Bing, Brave, address suggestions and CAPTCHA help"),
     section("default","Default browser","window","Use Bomby for web links"),
     section("startup","On startup","power","Restore tabs, new tab or open specific pages"),
@@ -154,7 +157,7 @@ fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
     sidebar.set_widget_name("navigation");
     let mut rows = Vec::new();
     for section in SECTIONS {
-        if matches!(section.key, "sites" | "permissions") {
+        if matches!(section.key, "sites" | "permissions" | "shortcuts") {
             continue;
         }
         if matches!(section.key, "languages" | "extensions") {
@@ -173,7 +176,8 @@ fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
             &btn,
             "selected",
             section.key == current
-                || (section.key == "privacy" && matches!(current, "sites" | "permissions")),
+                || (section.key == "privacy" && matches!(current, "sites" | "permissions"))
+                || (section.key == "appearance" && current == "shortcuts"),
         );
         sidebar.pack_start(&btn, false, false, 0);
     }
@@ -275,6 +279,7 @@ fn fill(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
         "profiles" => migration::profiles(b, pane),
         "sites" => sites::render(b, pane),
         "permissions" => permissions::render(b, pane),
+        "shortcuts" => shortcuts::render(b, pane),
         "import" => migration::import_page(b, pane),
         "extensions" => addons::render(b, pane),
         _ => options::render(b, pane, key),
@@ -325,6 +330,16 @@ pub fn build(b: &Rc<Browser>, route: &str) -> gtk::Box {
     page.pack_start(&body, true, true, 0);
     page
 }
+fn field(area: &gtk::Box, label: &str, value: &str) -> Entry {
+    area.add(&ui::label(label, "setting-label"));
+    let entry = Entry::new();
+    entry.set_text(value);
+    entry.set_activates_default(true);
+    ui::accessible_name(&entry, label);
+    area.add(&entry);
+    entry
+}
+
 fn group(parent: &gtk::Box) -> gtk::Box {
     let area = gtk::Box::new(Vertical, 0);
     area.style_context().add_class("group");

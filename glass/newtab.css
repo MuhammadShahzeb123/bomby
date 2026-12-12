@@ -21,9 +21,10 @@ form { display: grid; grid-template-columns: minmax(0,1fr) 48px; align-items: ce
 input { -webkit-user-select: text; user-select: text; }
 .round { padding: 0; width: 48px; height: 48px; }
 .round svg { height: 21px; width: 21px; }
-nav { margin-top: 30px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; }
-.tool { display: flex; flex-direction: column; align-items: center; gap: 9px; }
-.tool span { font-size: 13px; font-weight: 500; text-align: center; }
+nav { margin: 30px auto 0; display: grid; row-gap: 18px; }
+.tool { display: flex; flex-direction: column; align-items: center; gap: 9px; min-width: 0; }
+.tool .initial { font-size: 19px; font-weight: 600; }
+.tool > span { max-width: calc(100% - 8px); font-size: 13px; font-weight: 500; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 footer { position: fixed; right: 24px; bottom: 20px; }
 @media (max-height: 545px) {
   time { font-size: 68px; }
@@ -31,6 +32,10 @@ footer { position: fixed; right: 24px; bottom: 20px; }
   nav { margin-top: 22px; }
 }
 @media (max-height: 368px) { time, .calendar { display: none; } }
+@media (max-height: 490px) {
+  main:has(.two-rows) time, main:has(.two-rows) .calendar { display: none; }
+  nav.two-rows { row-gap: 12px; }
+}
 @media (max-width: 790px) {
   main { width: 86vw; margin-inline: auto; }
   #moon { object-position: 25% 50%; filter: brightness(.8); }

@@ -49,7 +49,7 @@ fn reset(b: &Rc<Browser>) {
     let result = (|| -> anyhow::Result<()> {
         let db = &b.profile.db;
         let tx = db.0.unchecked_transaction()?;
-        tx.execute_batch("DELETE FROM prefs WHERE key NOT IN ('display_name','import_source','imported_preferences');
+        tx.execute_batch("DELETE FROM prefs WHERE key NOT IN ('display_name','import_source','imported_preferences','chrome_settings_version','shortcuts');
             UPDATE extensions SET enabled=0; DELETE FROM startup; DELETE FROM site_zoom; DELETE FROM site_blocks;")?;
         tx.commit()?;
         b.profile.refresh_extensions()
@@ -89,7 +89,24 @@ fn appearance(b: &Rc<Browser>, pane: &gtk::Box) {
             ("glass", "Liquid Glass"),
         ],
     );
-    toggle(b, &area, "tools", "Show new tab shortcuts", "", true);
+    if !b.profile.private() {
+        toggle(b, &area, "tools", "Show new tab shortcuts", "", true);
+        choice(
+            b,
+            &area,
+            "shortcut_mode",
+            "Shortcut type",
+            "tools",
+            &[("tools", "Browser tools"), ("custom", "My shortcuts")],
+        );
+        let manage = button(
+            &area,
+            "My shortcuts",
+            "Add websites or arrange links imported from Chrome.",
+            "Manage shortcuts",
+        );
+        manage.connect_clicked(clone!(@weak b=>move |_| b.show_page("bomby://settings/shortcuts")));
+    }
     let preview = button(
         &area,
         "Preview new tab",

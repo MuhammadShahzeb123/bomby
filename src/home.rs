@@ -76,27 +76,65 @@ fn backdrop(area: &gtk::Box, dark: bool) {
     });
 }
 
-fn shortcut(icon: &'static str, text: &str, action: &str) -> Button {
+fn tile(content: &impl IsA<gtk::Widget>, text: &str) -> Button {
     let tile = Button::new();
     ui::accessible_name(&tile, text);
     tile.style_context().add_class("shortcut");
-    tile.set_action_name(Some(action));
     let group = gtk::Box::new(Vertical, 10);
     let dot = gtk::Box::new(Horizontal, 0);
     dot.style_context().add_class("bubble");
     dot.set_halign(gtk::Align::Center);
-    dot.pack_start(&ui::symbol(icon, 21), true, true, 0);
+    dot.pack_start(content, true, true, 0);
     group.add(&dot);
-    group.add(&ui::label(text, "shortcut-text"));
-    for label in group
-        .children()
-        .into_iter()
-        .filter_map(|w| w.downcast::<gtk::Label>().ok())
-    {
-        label.set_xalign(0.5);
-    }
+    let label = ui::label(text, "shortcut-text");
+    label.set_xalign(0.5);
+    label.set_max_width_chars(12);
+    label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    label.set_single_line_mode(true);
+    group.add(&label);
     tile.add(&group);
     tile
+}
+
+fn shortcuts(b: &Rc<Browser>) -> gtk::Grid {
+    let grid = gtk::Grid::new();
+    grid.set_widget_name("quick");
+    grid.set_halign(gtk::Align::Center);
+    grid.set_column_spacing(4);
+    grid.set_column_homogeneous(true);
+    if let Some(items) = crate::shortcuts::visible(&b.profile.db) {
+        let n = items.len();
+        for (i, item) in items.into_iter().enumerate() {
+            let letter = ui::label(&item.initial(), "initial");
+            letter.set_xalign(0.5);
+            let button = tile(&letter, &item.name);
+            button.style_context().add_class("website");
+            button.set_tooltip_text(Some(&item.host()));
+            button.connect_clicked(clone!(@weak b => move |_|b.navigate(&item.url)));
+            grid.attach(&button, (i % 5) as i32, (i / 5) as i32, 1, 1);
+        }
+        if n < crate::shortcuts::MAX {
+            let add = tile(&ui::symbol("plus", 21), "Add shortcut");
+            add.connect_clicked(clone!(@weak b=>move |_| {crate::settings::add_shortcut(&b);}));
+            grid.attach(&add, (n % 5) as i32, (n / 5) as i32, 1, 1);
+        }
+    } else {
+        for (i, (glyph, title, action)) in [
+            ("bookmark", "Bookmarks", "win.bookmarks"),
+            ("history", "History", "win.history"),
+            ("extensions", "Extensions", "win.extensions"),
+            ("download", "Import Chrome", "win.import"),
+            ("settings", "Settings", "win.settings"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let button = tile(&ui::symbol(glyph, 21), title);
+            button.set_action_name(Some(action));
+            grid.attach(&button, i as i32, 0, 1, 1);
+        }
+    }
+    grid
 }
 
 pub fn build(b: &Rc<Browser>) -> gtk::Box {
@@ -183,20 +221,7 @@ pub fn native(b: &Rc<Browser>) -> gtk::Box {
         text.set_halign(gtk::Align::Center);
         column.add(&text);
     } else if db.flag("tools", true) {
-        let actions = gtk::Box::new(Horizontal, 4);
-        actions.set_halign(gtk::Align::Center);
-        actions.set_homogeneous(true);
-        actions.set_widget_name("quick");
-        for (glyph, title, action) in [
-            ("bookmark", "Bookmarks", "win.bookmarks"),
-            ("history", "History", "win.history"),
-            ("extensions", "Extensions", "win.extensions"),
-            ("download", "Import Chrome", "win.import"),
-            ("settings", "Settings", "win.settings"),
-        ] {
-            actions.pack_start(&shortcut(glyph, title, action), true, true, 0);
-        }
-        column.add(&actions);
+        column.add(&shortcuts(b));
     }
     if !private {
         let edit = Button::new();

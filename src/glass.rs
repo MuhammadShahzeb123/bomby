@@ -12,9 +12,26 @@ use webkit2gtk::{
     UserContentManagerExt, WebView, WebViewExt,
 };
 
-fn document(tools: bool, clock: bool, twelve: bool, dim: bool) -> String {
+fn document(
+    tools: bool,
+    clock: bool,
+    twelve: bool,
+    dim: bool,
+    links: Option<&[crate::shortcuts::Shortcut]>,
+) -> String {
     let nonce = glib::uuid_string_random();
     let shortcuts = if tools { "yes" } else { "no" };
+    // Keep destinations and query parameters in Rust. This view receives a
+    // plain-text name, a hostname for the tooltip, and a monogram. Base64
+    // keeps every character of a site-supplied title out of HTML syntax.
+    let labels = links
+        .map(|items| {
+            let sites:Vec<_> = items.iter().map(|item|
+            serde_json::json!({"name":item.name,"host":item.host(),"letter":item.initial()})
+        ).collect();
+            glib::base64_encode(serde_json::Value::Array(sites).to_string().as_bytes()).to_string()
+        })
+        .unwrap_or_default();
     let css = include_str!("../assets/glass.min.css");
     let script = include_str!("../assets/glass.min.js");
     let wallpaper = glib::base64_encode(include_bytes!("../assets/moonrise.png"));
@@ -24,7 +41,7 @@ fn document(tools: bool, clock: bool, twelve: bool, dim: bool) -> String {
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>New tab</title><style>{css}</style></head>
-<body data-tools="{shortcuts}" data-clock="{clock}" data-twelve="{twelve}" data-dim="{dim}"><img id="moon" alt="" src="data:image/png;base64,{wallpaper}"><div id="root"></div>
+<body data-tools="{shortcuts}" data-sites="{labels}" data-clock="{clock}" data-twelve="{twelve}" data-dim="{dim}"><img id="moon" alt="" src="data:image/png;base64,{wallpaper}"><div id="root"></div>
 <script nonce="{nonce}">{script}</script></body></html>"#
     )
 }
@@ -96,9 +113,10 @@ fn mount(b: &Rc<Browser>, area: &gtk::Box) {
         true
     });
     let ready = Rc::new(Cell::new(false));
+    let links = Rc::new(crate::shortcuts::visible(db));
     scripts.connect_script_message_received(
         Some("start"),
-        clone!(@weak b, @weak view, @strong ready => move |_, result| {
+        clone!(@weak b, @weak view, @strong ready, @strong links => move |_, result| {
             if view.uri().as_deref() != Some("about:blank") {
                 return;
             }
@@ -124,17 +142,24 @@ fn mount(b: &Rc<Browser>, area: &gtk::Box) {
             }
             // Detach the local view only after WebKit's signal returns.
             glib::idle_add_local_once(
-                clone!(@weak b, @weak view => move || {
+                clone!(@weak b, @weak view, @strong links => move || {
                     if !view.is_mapped() {
                         return;
                     }
                     match msg.as_str() {
                         "appearance" => b.show_page("bomby://settings/appearance"),
+                        "add-shortcut" if links.is_some() => {
+                            crate::settings::add_shortcut(&b);
+                        }
                         "bookmarks" | "history" | "extensions" | "import" | "settings" => {
                             b.act(&msg)
                         }
                         _ => {
-                            if let Some(input) =
+                            if let Some(i)=msg.strip_prefix("shortcut ").and_then(|s|s.parse::<usize>().ok()) {
+                                if let Some(item)=links.as_ref().as_deref().and_then(|items|items.get(i)) {
+                                    b.navigate(&item.url);
+                                }
+                            } else if let Some(input) =
                                 msg.strip_prefix("visit ").filter(|s| s.len() <= 65536)
                             {
                                 b.navigate(input);
@@ -163,6 +188,7 @@ fn mount(b: &Rc<Browser>, area: &gtk::Box) {
         db.flag("time", true),
         db.flag("twelve", false),
         db.flag("dim", false),
+        links.as_ref().as_deref(),
     );
     view.load_html(&page, None);
     glib::timeout_add_seconds_local_once(15, move || {
@@ -174,10 +200,18 @@ fn mount(b: &Rc<Browser>, area: &gtk::Box) {
 
 #[test]
 fn contains_only_inline_assets_with_restricted_policy() {
-    let html = document(false, false, false, true);
+    let html = document(false, false, false, true, None);
     assert!(html.contains("connect-src 'none'"));
     assert!(html.contains("form-action 'none'"));
     assert!(html.contains("data-tools=\"no\""));
     assert_eq!(html.matches("</script>").count(), 1);
     assert!(!html.contains("<script src="));
+    let link = crate::shortcuts::Shortcut::new(
+        "x\"></script><script>unexpected()",
+        "https://example.org/private-query?demo=value",
+    )
+    .unwrap();
+    let html = document(true, true, false, false, Some(&[link]));
+    assert!(!html.contains("unexpected()") && !html.contains("private-query"));
+    assert_eq!(html.matches("</script>").count(), 1);
 }

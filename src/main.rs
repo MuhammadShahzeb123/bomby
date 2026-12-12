@@ -11,6 +11,7 @@ mod home;
 mod permission;
 mod profile;
 mod settings;
+mod shortcuts;
 mod takeout;
 mod ui;
 mod vault;

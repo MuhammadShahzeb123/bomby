@@ -77,3 +77,4 @@ ROOT #connection-error drawingarea { color: @accent; }
 ROOT.popup#permission drawingarea { color: @accent; }
 ROOT #bar #capture { background: @action; color: @surface; }
 ROOT #bar #capture:hover { background: @accent; }
+ROOT #start button.website .bubble { background: @tint; color: @accent; }

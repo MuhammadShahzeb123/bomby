@@ -160,3 +160,4 @@ dialog button.suggested-action { background: #175ccd; color: white; border: none
 .bomby.popup#permission button { min-height: 32px; border-radius: 17px; padding: 0 13px; }
 .bomby.popup#permission button:disabled { opacity: .48; }
 .bomby #bar #capture { border-radius: 16px; padding: 0 12px; font-weight: 600; }
+#start .bubble .initial { font-size: 19px; font-weight: 600; }

@@ -2,16 +2,6 @@ use super::*;
 use crate::bookmarks::{self, Bookmark};
 use gtk::ResponseType::{Accept, Cancel, Reject};
 
-fn field(area: &gtk::Box, label: &str, value: &str) -> Entry {
-    area.add(&ui::label(label, "setting-label"));
-    let entry = Entry::new();
-    entry.set_text(value);
-    entry.set_activates_default(true);
-    ui::accessible_name(&entry, label);
-    area.add(&entry);
-    entry
-}
-
 pub(crate) fn edit(b: &Rc<Browser>, url: Option<&str>) -> bool {
     let db = &b.profile.db;
     let old = match url.map(|url| Bookmark::load(db, url)).transpose() {

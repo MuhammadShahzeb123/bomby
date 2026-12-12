@@ -355,6 +355,16 @@ impl Browser {
         if let Some(key) = key {
             let tabs = self.tabs.borrow().clone();
             for tab in tabs {
+                if matches!(key, "shortcuts" | "bookmarks") && !self.is_active(&tab) {
+                    let route = tab.local.borrow().clone();
+                    if matches!(
+                        (key, route.as_str()),
+                        ("shortcuts", "settings/shortcuts" | "settings/appearance")
+                            | ("bookmarks", "bookmarks")
+                    ) {
+                        self.render_local(&tab, &route);
+                    }
+                }
                 if matches!(key, "zoom" | "reset") {
                     if let Some(web) = tab.web() {
                         web.set_zoom_level(self.profile.zoom_for(web.uri().as_deref()));
@@ -367,6 +377,8 @@ impl Browser {
                             | "start_design"
                             | "search"
                             | "tools"
+                            | "shortcut_mode"
+                            | "shortcuts"
                             | "time"
                             | "twelve"
                             | "dim"

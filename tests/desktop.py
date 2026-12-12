@@ -43,6 +43,10 @@ def seed(server_url):
             "bookmark_bar": {"show_on_all_tabs": True},
             "download": {"prompt_for_download": False},
             "intl": {"selected_languages": "en-GB,en"},
+            "custom_links": {"initialized": True, "list": [
+                {"title": "From Chrome", "url": server_url + "/alpha"},
+                {"title": "Excluded", "url": "https://skip.example/?code=never-import-this-fixture"},
+            ]},
         }))
         for file in ("Login Data", "Cookies", "Web Data"):
             (folder / file).write_text("never-import-this-fixture")
@@ -345,6 +349,20 @@ def click(name, role="push button", desc=None):
     time.sleep(.23)
 
 
+def fill(name, text):
+    def field():
+        return next((node for node in desktop() if node.get_name() == name
+                     and node.get_state_set().contains(Atspi.StateType.EDITABLE)
+                     and node.get_state_set().contains(Atspi.StateType.SHOWING)), None)
+    entry = wait(field, name)
+    rect = entry.get_extents(Atspi.CoordType.SCREEN)
+    x("mousemove", rect.x + rect.width//2, rect.y + rect.height//2, "click", 1)
+    wait(lambda: entry.get_state_set().contains(Atspi.StateType.FOCUSED), name + " focus")
+    key("ctrl+a")
+    x("type", "--clearmodifiers", "--delay", 15, text)
+    wait(lambda: Atspi.Text.get_text(entry, 0, -1) == text, name + " contents")
+
+
 def validate_import():
     work = "Chrome-Default"
     assert query(work, "SELECT list, COUNT(*) FROM pages GROUP BY list") == [
@@ -354,6 +372,8 @@ def validate_import():
     prefs = dict(query(work, "SELECT key,value FROM prefs"))
     assert prefs["display_name"] == "Research" and prefs["language"] == "en-GB"
     assert prefs["bookmarks_bar"] == "1"
+    assert prefs["shortcut_mode"] == "custom"
+    assert json.loads(prefs["shortcuts"]) == [{"name": "From Chrome", "url": server_url + "/alpha"}]
     assert query(work, "SELECT name,enabled FROM extensions") == [("Fixture reader", 0)]
     assert not query("Default", "SELECT * FROM pages")
     assert set(p.name for p in PROFILES.iterdir()) == {work, "Chrome-Profile-2", "Default"}
@@ -379,6 +399,8 @@ def migrate():
     work = page("New tab")
     assert work != initial
     element("Manage profiles · Research", "push button")
+    click("From Chrome")
+    page("Alpha")
     navigate(server_url + "/proof")
     page("No extension")
     navigate("bomby://extensions")
@@ -693,6 +715,39 @@ def failures():
     print("Blocked an untrusted certificate and retried an offline page without logging failures.")
 
 
+def shortcuts():
+    links = [{"name": "From Chrome", "url": server_url + "/alpha"},
+             {"name": "A long name — a <sample> & test", "url": server_url + "/bravo"}]
+    preferences("Tiles", shortcut_mode="custom", shortcuts=json.dumps(links))
+    subprocess.run([sys.argv[1], "--profile", "Tiles", "bomby://settings/shortcuts"],
+                   check=True, timeout=15)
+    tiles = page("Settings")
+    click("Move down · From Chrome")
+    sql = "SELECT value FROM prefs WHERE key='shortcuts'"
+    def saved():
+        return json.loads(query("Tiles", sql)[0][0])
+    wait(lambda: saved()[0] == links[1], "reordered shortcut")
+    click("Edit shortcut · From Chrome")
+    window("Edit shortcut")
+    fill("Shortcut name", "Renamed")
+    click("Save")
+    wait(lambda: saved()[1]["name"] == "Renamed", "edited shortcut")
+    click("Preview")
+    wait(lambda: x("getwindowname", tiles) == "New tab — Bomby", "shortcuts preview")
+    x("windowactivate", "--sync", tiles)
+    click("Add shortcut")
+    window("Add shortcut")
+    fill("Shortcut name", "Work")
+    fill("Web address", server_url + "/controls")
+    click("Save")
+    wait(lambda: len(saved()) == 3, "new shortcut")
+    x("windowactivate", "--sync", tiles)
+    click("Work")
+    page("Controls 1")
+    key("ctrl+shift+w")
+    print("Reordered, renamed, added and opened custom new-tab shortcuts.")
+
+
 def bookmarks():
     key("ctrl+n")
     page("New tab")
@@ -712,11 +767,8 @@ def bookmarks():
     wait(lambda: query("Default", select) == [("Alpha",)], "new bookmark")
     click("Edit bookmark")
     window("Edit bookmark")
-    click("Bookmark name", None)
-    key("ctrl+a")
-    x("type", "--delay", 20, "Keep this title")
-    click("Bookmark folder 1", None)
-    x("type", "--delay", 20, "Research")
+    fill("Bookmark name", "Keep this title")
+    fill("Bookmark folder 1", "Research")
     click("Save")
     wait(lambda: query("Default", select) == [("Keep this title",)], "edited bookmark")
     assert query("Default", "SELECT folder,toolbar FROM bookmark_paths WHERE folder='Research'") == [("Research", 1)]
@@ -795,6 +847,7 @@ if __name__ == "__main__":
         unloading()
         sites()
         failures()
+        shortcuts()
         bookmarks()
         permissions()
         assert before == checksums()

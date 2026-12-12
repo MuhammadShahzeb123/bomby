@@ -17,6 +17,17 @@ const tools = [
   ['Import Chrome', 'import', 'M12 3v12M6.5 10 12 15.5 17.5 10M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4'],
   ['Settings', 'settings', 'M4 7h3M12 7h8M4 17h8M17 17h3M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M17 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0'],
 ]
+interface Site { name: string; host: string; letter: string }
+const encoded = document.body.dataset.sites
+const sites: Site[] | null = encoded
+  ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded), c => c.charCodeAt(0))))
+  : null
+const shortcuts = sites ? sites.map((site, index) => ({
+  ...site, action: 'shortcut ' + index, path: '',
+})) : tools.map(([name, action, path]) => ({ name, action, path, host: '', letter: '' }))
+if (sites && sites.length < 10) {
+  shortcuts.push({name: 'Add shortcut', action: 'add-shortcut', path: 'M12 4v16M4 12h16', host: '', letter: ''})
+}
 const clock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: document.body.dataset.twelve === 'true' })
 const date = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
 
@@ -61,11 +72,14 @@ function NewTab() {
           {icon('M4 12h16M13 5l7 7-7 7')}
         </GlassButton>
       </form>
-      {document.body.dataset.tools === 'yes' && <nav aria-label="Shortcuts">
-        {tools.map(([name, action, path]) =>
-          <div className="tool" key={action}>
+      {document.body.dataset.tools === 'yes' && <nav aria-label="Shortcuts"
+        className={shortcuts.length > 5 ? 'two-rows' : ''}
+        style={{gridTemplateColumns: `repeat(${Math.min(5, shortcuts.length)}, minmax(0, 1fr))`,
+                maxWidth: `${shortcuts.length * 20}%`}}>
+        {shortcuts.map(({name, action, path, host, letter}) =>
+          <div className="tool" key={action} title={host || undefined}>
             <GlassButton tint={0.35} className="round" size="lg" aria-label={name} onClick={() => send(action)}>
-              {icon(path)}
+              {letter ? <b className="initial">{letter}</b> : icon(path)}
             </GlassButton>
             <span>{name}</span>
           </div>
