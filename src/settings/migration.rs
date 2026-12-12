@@ -15,6 +15,34 @@ struct Job {
 
 thread_local! {
     static JOBS: RefCell<std::collections::HashMap<String,Rc<Job>>>=RefCell::new(std::collections::HashMap::new());
+    static STARTUP: RefCell<Vec<(String, glib::WeakRef<Button>)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn reflect_startup(chosen: &str) {
+    STARTUP.with(|controls| {
+        controls.borrow_mut().retain(|(profile, button)| {
+            let Some(button) = button.upgrade() else {
+                return false;
+            };
+            let active = profile == chosen;
+            button.set_sensitive(!active);
+            button.set_label(if active { "In use" } else { "Use this profile" });
+            true
+        })
+    });
+}
+
+pub(crate) fn prefer_profile(b: &Browser) {
+    if b.profile.private() {
+        return;
+    }
+    match data::set_startup_profile(&data::root(), &b.profile.name) {
+        Ok(()) => {
+            reflect_startup(&b.profile.name);
+            b.notify(&format!("Bomby will open in {}.", b.profile.display()));
+        }
+        Err(e) => b.notify(&e.to_string()),
+    }
 }
 
 fn job(b: &Browser) -> Rc<Job> {
@@ -180,6 +208,19 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
         "Edit name",
     );
     edit.connect_clicked(clone!(@weak b => move |_| edit_name(&b)));
+    let startup = button(
+        &area,
+        "Startup profile",
+        "Use this profile when launching Bomby or opening links from other apps.",
+        "Use this profile",
+    );
+    startup.connect_clicked(clone!(@weak b=>move |_| prefer_profile(&b)));
+    STARTUP.with(|controls| {
+        controls
+            .borrow_mut()
+            .push((b.profile.name.clone(), startup.downgrade()));
+    });
+    reflect_startup(&data::startup_profile(&data::root()));
     let add = button(
         &area,
         "Other profiles",
@@ -187,13 +228,6 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
         "Add or open",
     );
     add.connect_clicked(clone!(@weak b => move |_| dialogs::profiles(&b)));
-    for (name, display) in data::profiles() {
-        if name == b.profile.name {
-            continue;
-        }
-        let open = button(&area, &display, &name, "Open");
-        open.connect_clicked(clone!(@weak b => move |_| b.open_profile(&name)));
-    }
     heading(pane, "Move from Chrome");
     let source = group(pane);
     let profiles = chrome::discover();
@@ -234,6 +268,18 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
     takeout.connect_clicked(
         clone!(@weak b => move |_| b.new_tab(Some("https://takeout.google.com/"))),
     );
+    let others: Vec<_> = data::profiles()
+        .into_iter()
+        .filter(|(name, _)| name != &b.profile.name)
+        .collect();
+    if !others.is_empty() {
+        heading(pane, "Other profiles on this device");
+        let list = group(pane);
+        for (name, display) in others {
+            let open = button(&list, &display, &name, "Open");
+            open.connect_clicked(clone!(@weak b => move |_| b.open_profile(&name)));
+        }
+    }
 }
 
 fn choices(buttons: &[gtk::CheckButton]) -> Options {

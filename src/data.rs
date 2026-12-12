@@ -11,12 +11,16 @@ pub fn root() -> PathBuf {
     glib::user_data_dir().join("bomby/profiles")
 }
 
+fn valid_profile(name: &str) -> bool {
+    (1..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+}
+
 pub fn profile_dir(root: &Path, name: &str) -> Result<PathBuf> {
     ensure!(
-        (1..=32).contains(&name.len())
-            && name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-'),
+        valid_profile(name),
         "Use 1–32 letters, numbers, hyphens or underscores for the profile name."
     );
     let dir = root.join(name);
@@ -31,13 +35,44 @@ pub fn profile_dir(root: &Path, name: &str) -> Result<PathBuf> {
     Ok(dir)
 }
 
+// This choice belongs to the desktop, outside the individual profile stores.
+// Resolving it must never create a stale or redirected profile directory.
+const PREFERRED: &str = ".startup-profile";
+
+fn existing_profile(root: &Path, name: &str) -> bool {
+    valid_profile(name)
+        && crate::files::directory(&root.join(name))
+        && crate::files::regular(&root.join(name).join("browser.sqlite"))
+}
+
+pub fn startup_profile(root: &Path) -> String {
+    crate::files::text(root, PREFERRED, 32)
+        .ok()
+        .filter(|s| existing_profile(root, s))
+        .unwrap_or_else(|| "Default".into())
+}
+
+pub fn set_startup_profile(root: &Path, name: &str) -> Result<()> {
+    ensure!(
+        existing_profile(root, name),
+        "Open an existing profile first."
+    );
+    let path = root.join(PREFERRED);
+    ensure!(
+        !path.is_symlink(),
+        "The startup profile file cannot be a symbolic link."
+    );
+    glib::file_set_contents(path, name.as_bytes())?;
+    Ok(())
+}
+
 pub fn profiles() -> Vec<(String, String)> {
     let mut profiles = vec![];
     for path in crate::files::subdirs(&root()).unwrap_or_default() {
         let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
-        if !crate::files::regular(&path.join("browser.sqlite")) {
+        if !valid_profile(name) || !crate::files::regular(&path.join("browser.sqlite")) {
             continue;
         }
         let label = Store::read_only(&path)
@@ -413,6 +448,27 @@ mod tests {
         for name in [".", "../Test", "", "a/b", "a b", "a\\b"] {
             assert!(profile_dir(Path::new("/"), name).is_err());
         }
+    }
+    #[test]
+    fn preferred_profile_must_exist_and_cannot_redirect() {
+        let root = crate::files::fixture("preferred");
+        assert_eq!(startup_profile(&root), "Default");
+        assert!(set_startup_profile(&root, "../Other").is_err());
+        assert!(set_startup_profile(&root, "Unknown").is_err());
+        let dir = profile_dir(&root, "Chrome-Profile-2").unwrap();
+        assert!(set_startup_profile(&root, "Chrome-Profile-2").is_err());
+        drop(Store::open(Some(&dir)).unwrap());
+        set_startup_profile(&root, "Chrome-Profile-2").unwrap();
+        assert_eq!(startup_profile(&root), "Chrome-Profile-2");
+        fs::rename(&dir, root.join("Moved")).unwrap();
+        assert_eq!(startup_profile(&root), "Default");
+        assert!(!dir.exists());
+        std::os::unix::fs::symlink(root.join("Moved"), &dir).unwrap();
+        assert_eq!(startup_profile(&root), "Default");
+        assert!(set_startup_profile(&root, "Chrome-Profile-2").is_err());
+        fs::write(root.join(PREFERRED), "../Moved").unwrap();
+        assert_eq!(startup_profile(&root), "Default");
+        fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn bookmarks() {

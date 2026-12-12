@@ -64,7 +64,7 @@ fn main() -> glib::ExitCode {
             .into_iter()
             .skip(1)
             .map(|s| s.to_string_lossy().to_string());
-        let mut name = "Default".to_owned();
+        let mut name = None;
         let mut private = false;
         let mut timing = false;
         let mut inputs = vec![];
@@ -72,7 +72,7 @@ fn main() -> glib::ExitCode {
             match arg.as_str() {
                 "--private" => private = true,
                 "--timing" => timing = true,
-                "--profile" => name = args.next().unwrap_or_default(),
+                "--profile" => name = Some(args.next().unwrap_or_default()),
                 _ if arg.starts_with('-') => {
                     eprintln!("Unknown option: {arg}");
                     return 2;
@@ -81,6 +81,13 @@ fn main() -> glib::ExitCode {
             }
         }
         trace(timing.then_some(start), "command received");
+        let name = name.unwrap_or_else(|| {
+            if private {
+                "Private".to_owned()
+            } else {
+                data::startup_profile(&data::root())
+            }
+        });
         let profile = match profile::Profile::open(&name, private) {
             Ok(profile) => profile,
             Err(e) => {

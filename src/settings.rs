@@ -5,6 +5,7 @@ mod bookmarks;
 pub(crate) use bookmarks::edit as edit_bookmark;
 mod library;
 mod migration;
+pub(crate) use migration::prefer_profile;
 mod options;
 mod permissions;
 mod shortcuts;
@@ -42,7 +43,7 @@ const fn section(
 }
 
 const SECTIONS:&[Section]=&[
-    section("profiles","Your profiles","user","Change your name, add a profile or open Google Accounts"),
+    section("profiles","Your profiles","user","Change your name, add a profile, choose the startup profile for external links or open Google Accounts"),
     section("import","Import browser data","download","Chrome and Chromium profiles, bookmarks, history, settings, extensions and Google Takeout"),
     section("autofill","Autofill and passwords","key","Password manager, contact details, passkeys and desktop keyring"),
     section("privacy","Privacy and security","shield","Clear browsing data, cookies, site permissions, JavaScript, images, full screen, tracking prevention and history"),

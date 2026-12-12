@@ -245,6 +245,7 @@ class Site(http.server.BaseHTTPRequestHandler):
                 </script>""")
             return
         name = {"/alpha": "Alpha", "/bravo": "Bravo", "/proof": "No extension",
+                "/external": "External link", "/explicit": "Explicit profile",
                 "/skip": "Excluded"}.get(self.path, "Page")
         self.wfile.write((f"<title>{name}</title><script>window.fromPage = true;"
                           "if(window.chrome?.storage || window.browser?.storage) document.title='API leaked';"
@@ -829,6 +830,40 @@ def bookmarks():
     print("A second star click edited the bookmark. Cancel preserved it and HTML export included the folder.")
 
 
+def preferred_profile():
+    # Restart completely. Only the user's chosen destination should get the
+    # external link. --profile overrides it without changing their choice.
+    global app
+    choice = PROFILES / ".startup-profile"
+    preferred = "Chrome-Default"
+    app = subprocess.Popen([sys.argv[1], "--profile", preferred, "bomby://settings/profiles"])
+    page("Settings")
+    click("Use this profile")
+    wait(lambda: choice.exists() and choice.read_text() == preferred, "startup preference")
+    key("ctrl+shift+w")
+    assert app.wait(timeout=12) == 0
+    app = subprocess.Popen([sys.argv[1], server_url + "/external"])
+    page("External link")
+    external = "SELECT title FROM pages WHERE list='History' AND title='External link'"
+    wait(lambda: query(preferred, external), "external link in chosen profile")
+    assert not query("Default", external)
+    subprocess.run([sys.argv[1], "--profile", "Default", server_url + "/explicit"],
+                   check=True, timeout=15)
+    page("Explicit profile")
+    explicit = "SELECT title FROM pages WHERE list='History' AND title='Explicit profile'"
+    wait(lambda: query("Default", explicit), "explicit profile override")
+    assert not query(preferred, explicit)
+    assert choice.read_text() == preferred
+    key("ctrl+shift+m")
+    click("Use this profile at startup")
+    wait(lambda: choice.read_text() == "Default", "profile menu change")
+    key("ctrl+shift+w")
+    page("External link")
+    key("ctrl+shift+w")
+    assert app.wait(timeout=12) == 0
+    print("Chose a startup profile, restarted, opened an external link and checked --profile.")
+
+
 def permissions():
     key("ctrl+n")
     page("New tab")
@@ -894,6 +929,8 @@ if __name__ == "__main__":
         assert before == checksums()
         key("ctrl+shift+w")
         assert app.wait(timeout=12) == 0
+        preferred_profile()
+        assert before == checksums()
         print("Desktop test passed. Chrome source files are unchanged.")
     finally:
         if app.poll() is None:

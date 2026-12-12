@@ -430,6 +430,7 @@ impl Browser {
         let card = gtk::Box::new(Horizontal, 13);
         card.set_widget_name("identity");
         let private = self.profile.private();
+        let preferred = !private && self.profile.name == data::startup_profile(&data::root());
         let name = self.profile.display();
         let avatar = gtk::Box::new(Horizontal, 0);
         avatar.set_widget_name("avatar");
@@ -455,6 +456,8 @@ impl Browser {
         profile.add(&ui::label(
             if private {
                 "Temporary session"
+            } else if preferred {
+                "Startup profile"
             } else {
                 "Current profile"
             },
@@ -496,14 +499,16 @@ impl Browser {
         content.add(&gtk::Separator::new(Horizontal));
         for (title, action, icon) in [
             ("Add or open a profile", "add", "plus"),
+            ("Use this profile at startup", "prefer", "power"),
             ("Import Chrome profiles", "import", "import"),
             ("Manage profiles", "profiles", "settings"),
             ("New private window", "private", "private"),
         ] {
-            if self.profile.private() && action != "add" {
+            if private && action != "add" || preferred && action == "prefer" {
                 continue;
             }
             let item = Button::new();
+            ui::accessible_name(&item, title);
             let line = gtk::Box::new(Horizontal, 12);
             line.add(&ui::symbol(icon, 17));
             line.add(&ui::label(title, "body"));
@@ -512,6 +517,7 @@ impl Browser {
                 pop.popdown();
                 match action {
                     "add" => dialogs::profiles(&b),
+                    "prefer" => settings::prefer_profile(&b),
                     "profiles" => b.show_page("bomby://settings/profiles"),
                     _ => b.act(action),
                 }
