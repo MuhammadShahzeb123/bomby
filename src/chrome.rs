@@ -58,7 +58,7 @@ impl Source {
 
 fn looks_like_profile(path: &Path) -> bool {
     files::directory(path)
-        && (["Preferences", "Bookmarks", "History"]
+        && (["Preferences", "Bookmarks", "AccountBookmarks", "History"]
             .iter()
             .any(|file| files::regular(&path.join(file)))
             || files::directory(&path.join("Extensions")))
@@ -224,7 +224,7 @@ fn destination(root: &Path, source: &Source) -> Result<(String, Store)> {
     Ok((name, db))
 }
 
-fn importable(raw: &str) -> Option<Url> {
+pub(crate) fn importable(raw: &str) -> Option<Url> {
     if raw.len() > 65536 {
         return None;
     }
@@ -255,7 +255,7 @@ fn stamp(time: i64) -> i64 {
 }
 
 #[derive(Deserialize)]
-struct Bookmark {
+pub(crate) struct Bookmark {
     #[serde(default)]
     name: String,
     #[serde(default)]
@@ -268,14 +268,21 @@ struct BookmarkFile {
     roots: std::collections::BTreeMap<String, Bookmark>,
 }
 
-fn bookmarks(db: &Store, source: &Path) -> Result<usize> {
-    let file: BookmarkFile = serde_json::from_str(&files::text(source, "Bookmarks", 128 * MIB)?)?;
+fn bookmarks(db: &Store, contents: &str) -> Result<usize> {
+    let file: BookmarkFile = serde_json::from_str(contents)?;
+    add_bookmarks(db, file.roots)
+}
+
+pub(crate) fn add_bookmarks(
+    db: &Store,
+    roots: std::collections::BTreeMap<String, Bookmark>,
+) -> Result<usize> {
     let mut insert =
         db.0.prepare_cached("INSERT OR IGNORE INTO pages VALUES ('Bookmarks',?,?,?)")?;
     let mut folders =
         db.0.prepare_cached("INSERT OR IGNORE INTO bookmark_paths VALUES (?,?,?)")?;
     let mut count = 0;
-    for (root, tree) in file.roots {
+    for (root, tree) in roots {
         let bar = root == "bookmark_bar";
         let folder = if bar {
             String::new()
@@ -369,12 +376,6 @@ fn provider(prefs: &Value) -> Option<&'static str> {
 fn settings(db: &Store, dir: &Path) -> Result<usize> {
     let prefs: Value = serde_json::from_str(&files::text(dir, "Preferences", 32 * MIB)?)?;
     ensure!(prefs.is_object(), "Expected a Preferences object");
-    let mut count = 0;
-    let mut save = |key: &str, val: &str| -> Result<()> {
-        count +=
-            db.0.execute("INSERT OR IGNORE INTO prefs VALUES (?,?)", [key, val])?;
-        Ok(())
-    };
     if let Some(name) = prefs["profile"]["name"]
         .as_str()
         .map(|s| files::clean(s, 64))
@@ -382,6 +383,20 @@ fn settings(db: &Store, dir: &Path) -> Result<usize> {
     {
         db.set("display_name", &name)?;
     }
+    let count = apply_preferences(db, &prefs)?;
+    db.set("imported_preferences", "1")?;
+    Ok(count)
+}
+
+/// The caller must pass an allowlisted object for a Takeout import. Existing
+/// preferences always win over imported values.
+pub(crate) fn apply_preferences(db: &Store, prefs: &Value) -> Result<usize> {
+    let mut count = 0;
+    let mut save = |key: &str, val: &str| -> Result<()> {
+        count +=
+            db.0.execute("INSERT OR IGNORE INTO prefs VALUES (?,?)", [key, val])?;
+        Ok(())
+    };
     for (field, key) in [
         ("/browser/show_home_button", "show_home"),
         ("/bookmark_bar/show_on_all_tabs", "bookmarks_bar"),
@@ -404,7 +419,7 @@ fn settings(db: &Store, dir: &Path) -> Result<usize> {
             save("homepage", url.as_str())?;
         }
     }
-    if let Some(engine) = provider(&prefs) {
+    if let Some(engine) = provider(prefs) {
         save("search", engine)?;
     }
     let zoom = &prefs["partition"]["default_zoom_level"];
@@ -445,7 +460,6 @@ fn settings(db: &Store, dir: &Path) -> Result<usize> {
             save("startup", "restore")?;
         }
     }
-    db.set("imported_preferences", "1")?;
     Ok(count)
 }
 
@@ -485,10 +499,23 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
         }
     }
     report.display = db.get("display_name", &report.profile);
-    if options.bookmarks && dir.join("Bookmarks").exists() {
-        match section(&db, || bookmarks(&db, dir)) {
-            Ok(n) => report.bookmarks = n,
-            Err(e) => report.issues.push(format!("Bookmarks skipped · {e}")),
+    if options.bookmarks {
+        for (file, label) in [
+            ("Bookmarks", "Bookmarks"),
+            ("AccountBookmarks", "Account bookmarks"),
+        ] {
+            if dir.join(file).exists() {
+                match section(&db, || bookmarks(&db, &files::text(dir, file, 128 * MIB)?)) {
+                    Ok(n) => report.bookmarks += n,
+                    Err(e) => report.issues.push(format!("{label} skipped · {e}")),
+                }
+            }
+        }
+        if ["EncryptedBookmarks2", "EncryptedAccountBookmarks2"]
+            .iter()
+            .any(|name| dir.join(name).exists())
+        {
+            report.issues.push("Protected bookmarks stay in Chrome. Export them as HTML in Chrome’s Bookmark Manager, then choose that file here.".into());
         }
     }
     if options.history && dir.join("History").exists() {
@@ -635,6 +662,52 @@ mod tests {
         assert!(!dir.join("Cookies").exists());
         fs::remove_dir_all(tmp).unwrap();
     }
+    #[test]
+    fn separate_account_bookmarks_merge_without_duplicate_links() {
+        let (temp, src, dest) = fixture();
+        let account = json!({"roots":{"bookmark_bar":{"children":[
+            {"name":"Tech","children":[{"name":"Rust","url":"https://rust-lang.org"}]},
+            {"name":"Account","url":"https://account.example/"}
+        ]}}});
+        fs::write(src.dir.join("AccountBookmarks"), account.to_string()).unwrap();
+        let report = migrate(&dest, &src, Options::default()).unwrap();
+        assert_eq!(report.bookmarks, 4);
+        assert!(report.issues.is_empty());
+        assert_eq!(
+            migrate(&dest, &src, Options::default()).unwrap().bookmarks,
+            0
+        );
+        let db = Store::open(Some(&dest.join(report.profile))).unwrap();
+        assert_eq!(
+            db.pages(data::List::Bookmarks, "account.example", 10)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            db.0.query_row(
+                "SELECT COUNT(*) FROM bookmark_paths WHERE url='https://rust-lang.org/'",
+                [],
+                |row| row.get::<_, usize>(0)
+            )
+            .unwrap(),
+            2
+        );
+        let only = temp.join("Google/Profile 4");
+        fs::create_dir(&only).unwrap();
+        fs::write(only.join("AccountBookmarks"), account.to_string()).unwrap();
+        let profiles = selected(&temp.join("Google")).unwrap();
+        assert_eq!(profiles.len(), 2);
+        assert_eq!(
+            migrate(&dest, &profiles[1], Options::default())
+                .unwrap()
+                .bookmarks,
+            2
+        );
+        drop(db);
+        fs::remove_dir_all(&temp).unwrap();
+    }
+
     #[test]
     fn multiple_profiles_scoped_settings_and_no_symlinks() {
         let (tmp, src, root) = fixture();

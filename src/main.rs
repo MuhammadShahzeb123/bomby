@@ -9,6 +9,7 @@ mod glass;
 mod home;
 mod profile;
 mod settings;
+mod takeout;
 mod ui;
 mod vault;
 

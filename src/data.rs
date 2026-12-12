@@ -1,7 +1,5 @@
 use anyhow::{bail, ensure, Context, Result};
 use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
-use scraper::{Html, Selector};
-use serde_json::Value;
 use std::{
     fs,
     os::unix::fs::DirBuilderExt,
@@ -307,87 +305,6 @@ impl Store {
         }
         tx.commit()?;
         Ok(())
-    }
-
-    pub fn import(&self, source: &str) -> Result<(List, usize)> {
-        let data = source.trim_start_matches('\u{feff}').trim_start();
-        let tx = self.0.unchecked_transaction()?;
-        let mut insert = tx.prepare_cached(
-            "INSERT OR IGNORE INTO pages VALUES (?,?,?,coalesce(?,unixepoch()*1000000))",
-        )?;
-        let mut count = 0;
-        let mut add = |list: List, raw: &str, title: &str, time: Option<i64>| -> Result<()> {
-            if let Some(url) = web_url(raw) {
-                let title: String = title
-                    .chars()
-                    .filter(|c| !c.is_control())
-                    .take(512)
-                    .collect();
-                count += insert.execute(params![list.title(), url.as_str(), title, time])?;
-            }
-            Ok(())
-        };
-        let list = if data.starts_with('<') {
-            ensure!(
-                data.to_ascii_lowercase().contains("netscape-bookmark-file"),
-                "Select a Chrome bookmarks HTML export."
-            );
-            let doc = Html::parse_document(data);
-            for link in doc.select(&Selector::parse("a[href]").unwrap()) {
-                let stamp = link
-                    .value()
-                    .attr("add_date")
-                    .and_then(|v| v.parse::<i64>().ok())
-                    .and_then(|v| v.checked_mul(1_000_000));
-                add(
-                    List::Bookmarks,
-                    link.value().attr("href").unwrap(),
-                    &link.text().collect::<String>(),
-                    stamp,
-                )?;
-            }
-            List::Bookmarks
-        } else {
-            let json: Value = serde_json::from_str(data)
-                .context("Expected bookmarks HTML or Google Takeout JSON.")?;
-            if let Some(history) = json["Browser History"].as_array() {
-                for item in history {
-                    ensure!(
-                        item.is_object(),
-                        "This history export is encrypted or invalid."
-                    );
-                    add(
-                        List::History,
-                        item["url"].as_str().unwrap_or_default(),
-                        item["title"].as_str().unwrap_or_default(),
-                        item["time_usec"].as_i64(),
-                    )?;
-                }
-                List::History
-            } else {
-                let roots = json["roots"]
-                    .as_object()
-                    .context("Unsupported export format.")?;
-                let mut todo: Vec<_> = roots.values().collect();
-                while let Some(node) = todo.pop() {
-                    if let Some(children) = node["children"].as_array() {
-                        todo.extend(children);
-                    }
-                    if let Some(url) = node["url"].as_str() {
-                        add(
-                            List::Bookmarks,
-                            url,
-                            node["name"].as_str().unwrap_or_default(),
-                            None,
-                        )?;
-                    }
-                }
-                List::Bookmarks
-            }
-        };
-        drop(insert);
-        tx.commit()?;
-        Ok((list, count))
     }
 }
 

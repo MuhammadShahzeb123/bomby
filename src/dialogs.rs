@@ -8,7 +8,7 @@ use gtk::{
     Dialog, Entry,
     ResponseType::{Accept, Cancel, Close, No, Yes},
 };
-use std::{fs, path::PathBuf, rc::Rc};
+use std::{path::PathBuf, rc::Rc};
 use webkit2gtk::FindControllerExt;
 
 pub fn dialog(b: &Browser, title: &str, buttons: &[(&str, gtk::ResponseType)]) -> Dialog {
@@ -91,19 +91,29 @@ pub fn import(b: &Rc<Browser>) {
     let Some(dir) = b.profile.dir.clone() else {
         return b.notify("Open a regular profile to import browser data.");
     };
-    let Some(path) = choose(b, "Choose a bookmark or history export", false) else {
+    let Some(path) = choose(
+        b,
+        "Choose a Google Takeout ZIP or bookmark or history export",
+        false,
+    ) else {
         return;
     };
     b.notify("Importing…");
-    glib::MainContext::default().spawn_local(clone!(@strong b =>async move{
-        let result=gio::spawn_blocking(move||->anyhow::Result<_>{
-            anyhow::ensure!(path.is_file() && path.metadata()?.len()<=128*1024*1024,"Select a regular file up to 128 MiB.");
-            Store::open(Some(&dir))?.import(&fs::read_to_string(path)?)
-        }).await;
-        match result{
-            Ok(Ok((list,count)))=>{b.changed("bookmarks");b.notify(&format!("Added {count} new links to {}.",list.title()));}
-            Ok(Err(e))=>b.notify(&format!("Import failed: {e}")),
-            Err(_)=>b.notify("Import worker stopped."),
+    let hold = b.window.application().unwrap().hold();
+    glib::MainContext::default().spawn_local(clone!(@strong b => async move {
+        let _hold = hold;
+        let result = gio::spawn_blocking(move || Store::open(Some(&dir))?.import_file(&path)).await;
+        match result {
+            Ok(Ok(counts)) => {
+                b.changed("bookmarks");
+                if counts.settings > 0 {
+                    b.changed("language");
+                    b.changed("zoom");
+                }
+                b.notify(&format!("Added {} bookmarks, {} history entries and {} settings.", counts.bookmarks, counts.history, counts.settings));
+            }
+            Ok(Err(e)) => b.notify(&format!("Import failed · {e}")),
+            Err(_) => b.notify("Import worker stopped."),
         }
     }));
 }

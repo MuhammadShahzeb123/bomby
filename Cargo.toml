@@ -18,6 +18,7 @@ serde = {version = "1", features = ["derive"]}
 scraper = {version = "0.24", default-features = false}
 anyhow = "1"
 libc = "0.2"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [profile.dev]
 debug = 0
