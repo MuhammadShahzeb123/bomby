@@ -230,6 +230,13 @@ fn privacy(b: &Rc<Browser>, pane: &gtk::Box) {
         "Clear data",
     );
     cookies.connect_clicked(clone!(@weak b=>move|_|clear(&b,false)));
+    let sites = button(
+        &area,
+        "Data stored by sites",
+        "View cookies and storage by site. Remove data for individual sites.",
+        "Manage sites",
+    );
+    sites.connect_clicked(clone!(@weak b => move |_| b.show_page("bomby://settings/sites")));
     heading(pane, "Site settings");
     let area = group(pane);
     toggle(

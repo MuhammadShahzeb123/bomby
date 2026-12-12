@@ -111,6 +111,20 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
+        if self.path == "/store":
+            self.wfile.write(b"""<script>
+                localStorage.setItem('test','yes');
+                document.cookie='fixture=ok; Max-Age=120; SameSite=Lax; Path=/';
+                document.title = "Stored " + location.hostname;
+                </script>""")
+            return
+        if self.path == "/check":
+            self.wfile.write(b"""<script>
+                const stored = localStorage.getItem('test') === 'yes';
+                const cookie = document.cookie.includes('fixture=ok');
+                document.title = stored && cookie ? "Intact" : (stored || cookie ? "Partial" : "Empty");
+                </script>""")
+            return
         if self.path == "/screen":
             self.wfile.write(b"""<title>Ready</title>
                 <button style="height:60vh;width:80vw"
@@ -414,6 +428,32 @@ def interaction():
     print("Fullscreen, Ctrl+scroll and restoring both a closed window and its last tab passed.")
 
 
+def sites():
+    other = server_url.replace("127.0.0.1", "localhost")
+    subprocess.run([sys.argv[1], "--profile", "Sites", server_url + "/store"],
+                   check=True, timeout=15)
+    page("Stored 127.0.0.1")
+    navigate(other + "/store")
+    page("Stored localhost")
+    navigate("bomby://settings/sites")
+    page("Settings")
+    element("2 sites", "label")
+    click("Remove data for 127.0.0.1")
+    click("Cancel")
+    element("2 sites", "label")
+    click("Remove data for 127.0.0.1")
+    click("OK")
+    element("Site data removed.", "label")
+    element("Remove data for localhost")
+    navigate(server_url + "/check")
+    page("Empty")
+    navigate(other + "/check")
+    page("Intact")
+    key("ctrl+shift+w")
+    page("History")
+    print("Clearing a selected site preserved the other site's cookie and storage.")
+
+
 if __name__ == "__main__":
     seed()
     before = checksums()
@@ -426,6 +466,7 @@ if __name__ == "__main__":
         movement()
         archive()
         interaction()
+        sites()
         assert before == checksums()
         key("ctrl+shift+w")
         assert app.wait(timeout=12) == 0

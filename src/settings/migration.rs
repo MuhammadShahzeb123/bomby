@@ -206,7 +206,12 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
     reports(b, pane);
     heading(pane, "Google services");
     let google = group(pane);
-    let sign=button(&google,"Google Account","Signs you in to Google websites in this profile. Google does not provide Chrome Sync to Bomby.","Open sign-in");
+    let sign = button(
+        &google,
+        "Google Account",
+        "Open Google’s website in this profile. Signing in does not connect Chrome Sync.",
+        "Open sign-in",
+    );
     sign.connect_clicked(clone!(@weak b=>move|_|b.act("google")));
     let takeout = button(
         &google,

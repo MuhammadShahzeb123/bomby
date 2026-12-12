@@ -4,6 +4,7 @@ mod addons;
 mod library;
 mod migration;
 mod options;
+mod sites;
 
 use crate::{browser::Browser, data, dialogs, ui};
 use glib::clone;
@@ -40,6 +41,7 @@ const SECTIONS:&[Section]=&[
     section("import","Import browser data","download","Chrome and Chromium profiles, bookmarks, history, settings, extensions and Google Takeout"),
     section("autofill","Autofill and passwords","key","Password manager, contact details, passkeys and desktop keyring"),
     section("privacy","Privacy and security","shield","Clear browsing data, cookies, site permissions, JavaScript, images, full screen, tracking prevention and history"),
+    section("sites","Site data","site","View, search and delete cookies, local storage, cache and service workers by website"),
     section("performance","Performance","gauge","Memory saver, background tabs, preloading, page cache and smooth scrolling"),
     section("appearance","Appearance","paint","Color theme, light and dark mode, Liquid Glass, new tab, shortcuts, toolbar, home button and bookmarks bar"),
     section("search","Search engine","search","Default search provider, Google, DuckDuckGo, Bing, Brave, address suggestions and CAPTCHA help"),
@@ -134,6 +136,9 @@ fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
     sidebar.set_widget_name("navigation");
     let mut labels = Vec::new();
     for section in SECTIONS {
+        if section.key == "sites" {
+            continue;
+        }
         if matches!(section.key, "languages" | "extensions") {
             sidebar.add(&gtk::Separator::new(Horizontal));
         }
@@ -141,7 +146,11 @@ fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
         if let Some(line) = btn.child().and_then(|w| w.downcast::<gtk::Box>().ok()) {
             labels.extend(line.children().into_iter().skip(1));
         }
-        ui::class(&btn, "selected", section.key == current);
+        ui::class(
+            &btn,
+            "selected",
+            section.key == current || (section.key == "privacy" && current == "sites"),
+        );
         sidebar.pack_start(&btn, false, false, 0);
     }
     let scroll = ui::scroll(&sidebar);
@@ -232,6 +241,7 @@ fn fill(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
     }
     match key {
         "profiles" => migration::profiles(b, pane),
+        "sites" => sites::render(b, pane),
         "import" => migration::import_page(b, pane),
         "extensions" => addons::render(b, pane),
         _ => options::render(b, pane, key),

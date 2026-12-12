@@ -423,6 +423,12 @@ impl Browser {
             },
             "body",
         ));
+        let data = Button::with_label("Manage site data");
+        data.connect_clicked(clone!(@weak self as b, @weak pop => move |_| {
+            pop.popdown();
+            b.show_page("bomby://settings/sites");
+        }));
+        content.add(&data);
         let settings = Button::with_label("Privacy and site settings");
         settings.connect_clicked(clone!(@weak self as b,@weak pop=>move|_|{pop.popdown();b.show_page("bomby://settings/privacy");}));
         content.add(&settings);
