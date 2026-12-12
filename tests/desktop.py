@@ -86,6 +86,8 @@ def seed(server_url):
                 try { await fetch("__SERVER__/popup-request", {mode: "no-cors"}); } catch {}
                 const {popup} = await browser.storage.local.get("popup");
                 if (popup === "Read 2 times" && chrome.runtime.getManifest().options_ui.page === "options.html") {
+                    await chrome.storage.local.set({color: "blue"});
+                    await chrome.storage.local.set({color: "blue"});
                     await chrome.storage.local.set({color: "indigo"});
                 }
             })();
@@ -119,6 +121,27 @@ def seed(server_url):
                     await chrome.storage.local.remove("temporary");
                     const keys = await browser.storage.local.getKeys();
                     if (keys.length !== 1 || keys[0] !== "visits") throw new Error("key count");
+                    if (visits === 1) {
+                        const area = browser.storage.local.onChanged;
+                        const all = chrome.storage.onChanged;
+                        function fromPopup(changes, name) {
+                            if (changes.popup?.newValue !== "Read 2 times" || name !== "local") return;
+                            all.removeListener(fromPopup);
+                            if (!all.hasListeners()) document.title = "Popup updated";
+                        }
+                        all.addListener(fromPopup);
+                        const seen = [];
+                        function options(changes) {
+                            if (changes.color) seen.push(changes.color);
+                            if (seen.length === 2 && !("oldValue" in seen[0]) &&
+                                seen[0].newValue === "blue" && seen[1].oldValue === "blue" &&
+                                seen[1].newValue === "indigo" && area.hasListener(options)) {
+                                area.removeListener(options);
+                                document.title = "Options updated";
+                            }
+                        }
+                        area.addListener(options);
+                    }
                     chrome.storage.local.get("visits", result => {
                         document.title = "Extension passed " + result.visits;
                     });
@@ -374,6 +397,7 @@ def migrate():
          [('"Read 2 times"',)], "localized popup with local stylesheet and shared storage")
     assert not popup_network.is_set(), "The local popup unexpectedly contacted the server"
     click("Close extension popup")
+    page("Popup updated")
     print("The toolbar popup shared isolated extension storage and localized its message.")
     key("ctrl+t")
     page("New tab")
@@ -387,8 +411,8 @@ def migrate():
     click("Done")
     page("Extensions")
     key("ctrl+w")
-    page("Extension passed 2")
-    print("The extension options page used the same storage and stayed offline.")
+    page("Options updated")
+    print("Offline options notified an open tab of changed values without a reload.")
     navigate(server_url + "/skip")
     page("Excluded")
     time.sleep(.5)

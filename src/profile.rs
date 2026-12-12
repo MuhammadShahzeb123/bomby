@@ -1,6 +1,6 @@
 use crate::{
     data::{profile_dir, root, Store},
-    extensions::{Channel, Extension},
+    extensions::{Channel, Events, Extension},
 };
 use anyhow::Result;
 use std::{
@@ -26,6 +26,7 @@ pub struct Profile {
     engine: OnceCell<Engine>,
     glass: glib::WeakRef<WebContext>,
     pub extension_revision: std::cell::Cell<u64>,
+    pub extension_events: Rc<Events>,
 }
 pub struct Engine {
     pub context: WebContext,
@@ -51,6 +52,7 @@ impl Profile {
             engine: OnceCell::new(),
             glass: glib::WeakRef::new(),
             extension_revision: Default::default(),
+            extension_events: Default::default(),
         });
         if !private {
             OPEN.with(|o| o.borrow_mut().insert(name.into(), Rc::downgrade(&profile)));
@@ -216,6 +218,7 @@ impl Profile {
         Ok(())
     }
     pub fn refresh_extensions(self: &Rc<Self>) -> Result<()> {
+        self.extension_events.reset();
         self.extension_revision
             .set(self.extension_revision.get().wrapping_add(1));
         if let Some(engine) = self.engine.get() {

@@ -1,5 +1,5 @@
 // Installed only for an enabled extension in its isolated script world or
-// in a dedicated local popup with no page navigation. Each
+// in a dedicated local extension page with no page navigation. Each
 // activation gets a different channel. The native side selects the owner.
 ((channel) => {
   if (globalThis.chrome?.storage?.local) return;
@@ -24,7 +24,62 @@
     });
   }
 
+  const allListeners = new Set();
+  const localListeners = new Set();
+  let token = null;
+  let hidden = false;
+  function stop() {
+    const previous = token;
+    token = null;
+    if (previous) request("unwatch", previous).catch(() => {});
+  }
+  function emit(listeners, ...args) {
+    for (const listener of [...listeners]) {
+      try { listener(...args); } catch (error) { console.error(error); }
+    }
+  }
+  async function listen(id) {
+    try {
+      while (token === id) {
+        const changes = await request("watch", id);
+        if (token !== id || !changes) continue;
+        emit(allListeners, changes, "local");
+        emit(localListeners, changes);
+      }
+    } catch {
+      // Disabling or replacing an extension revokes pending requests.
+      if (token === id) token = null;
+    }
+  }
+  function update() {
+    if (hidden || !(allListeners.size || localListeners.size)) {
+      stop();
+    } else if (!token) {
+      const bytes = crypto.getRandomValues(new Uint8Array(16));
+      token = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+      listen(token);
+    }
+  }
+  function event(listeners) {
+    return {
+      addListener(listener) {
+        if (typeof listener !== "function") throw new TypeError("Expected a listener function");
+        listeners.add(listener);
+        update();
+      },
+      removeListener(listener) {
+        listeners.delete(listener);
+        update();
+      },
+      hasListener: listener => listeners.has(listener),
+      hasListeners: () => listeners.size > 0,
+    };
+  }
+  addEventListener("pagehide", () => { hidden = true; update(); });
+  addEventListener("pageshow", () => { hidden = false; update(); });
+
   const local = {
+    onChanged: event(localListeners),
     QUOTA_BYTES: 10 * 1024 * 1024,
     get: (keys, cb) => request("get", keys, cb),
     getKeys: cb => request("getKeys", null, cb),
@@ -33,6 +88,5 @@
     remove: (keys, cb) => request("remove", keys, cb),
     clear: cb => request("clear", null, cb),
   };
-  chrome.storage = {local};
-  (globalThis.browser ??= {}).storage = {local};
+  chrome.storage = (globalThis.browser ??= {}).storage = {local, onChanged: event(allListeners)};
 })("__BOMBY_CHANNEL__");

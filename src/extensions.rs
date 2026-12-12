@@ -1,5 +1,7 @@
 //! Chrome content scripts, offline extension pages and selected local APIs.
 //! Importing a profile never runs code. Each activation needs separate consent.
+mod events;
+pub use events::Events;
 mod metadata;
 mod page;
 mod storage;

@@ -1,5 +1,6 @@
 //! A small local-only StorageArea implementation. There is no shared bridge
 //! in the page world, and no operation accepts a DB path or extension identity.
+use super::Events;
 use crate::{data::Store, profile::Profile};
 use anyhow::{bail, ensure, Context, Result};
 use glib::{prelude::*, translate::ToGlibPtr};
@@ -83,16 +84,62 @@ fn write(db: &Store, name: &str, items: &Map<String, Value>) -> Result<()> {
     Ok(())
 }
 
-fn execute(db: &Store, name: &str, message: &str) -> Result<Value> {
-    ensure!(message.len() <= QUOTA + 4096, "Storage request too large");
-    let op: Operation = serde_json::from_str(message)?;
-    let tx = db.0.unchecked_transaction()?;
-    let enabled = db.0.query_row(
+fn changes(db: &Store, name: &str, op: &Operation) -> Result<Value> {
+    let keys = match op.method.as_str() {
+        "set" | "remove" => json!(keys(&op.argument)?),
+        "clear" => Value::Null,
+        _ => return Ok(Value::Null),
+    };
+    let old = read(
+        db,
+        name,
+        Operation {
+            method: "get".into(),
+            argument: keys,
+        },
+    )?;
+    let old = old.as_object().context("Expected stored values")?;
+    let new = (op.method == "set")
+        .then(|| op.argument.as_object())
+        .flatten();
+    let mut diff = Map::new();
+    for (key, before) in old {
+        match new.and_then(|m| m.get(key)) {
+            Some(after) if after == before => continue,
+            Some(after) => diff.insert(key.clone(), json!({"oldValue":before,"newValue":after})),
+            None => diff.insert(key.clone(), json!({"oldValue":before})),
+        };
+    }
+    for (key, after) in new.into_iter().flatten() {
+        if !old.contains_key(key) {
+            diff.insert(key.clone(), json!({"newValue":after}));
+        }
+    }
+    Ok(if diff.is_empty() {
+        Value::Null
+    } else {
+        Value::Object(diff)
+    })
+}
+
+fn enabled(db: &Store, name: &str) -> Result<()> {
+    let active = db.0.query_row(
         "SELECT enabled FROM extensions WHERE name=?",
         [name],
         |row| row.get::<_, bool>(0),
     )?;
-    ensure!(enabled, "Extension is disabled");
+    ensure!(active, "Extension is disabled");
+    Ok(())
+}
+
+fn execute(db: &Store, name: &str, op: Operation, events: &Events) -> Result<Value> {
+    let tx = db.0.unchecked_transaction()?;
+    enabled(db, name)?;
+    let diff = if events.interested(name) {
+        changes(db, name, &op)?
+    } else {
+        Value::Null
+    };
     match op.method.as_str() {
         "get" | "getBytesInUse" | "getKeys" => {
             let value = read(db, name, op)?;
@@ -118,6 +165,12 @@ fn execute(db: &Store, name: &str, message: &str) -> Result<Value> {
         _ => bail!("Unknown operation"),
     }
     tx.commit()?;
+    if !diff.is_null() {
+        // Observers always see committed values. Failed writes and setting
+        // a key to its current value produce no event.
+        let payload = json!({"ok":true,"value":diff}).to_string();
+        events.send(name, payload.into());
+    }
     Ok(json!({"ok":true}))
 }
 
@@ -145,7 +198,37 @@ impl Reply {
     }
 }
 
+fn operation(
+    profile: &Profile,
+    channel: &str,
+    name: &str,
+    message: &str,
+    respond: impl FnOnce(&str) + 'static,
+) -> Result<Option<Value>> {
+    ensure!(message.len() <= QUOTA + 4096, "Storage request too large");
+    let op: Operation = serde_json::from_str(message)?;
+    let events = &profile.extension_events;
+    match op.method.as_str() {
+        "watch" => {
+            enabled(&profile.db, name)?;
+            events.watch(
+                channel,
+                op.argument.as_str().context("Invalid id")?,
+                name,
+                respond,
+            )?;
+            Ok(None)
+        }
+        "unwatch" => {
+            events.remove(channel, Some(op.argument.as_str().context("Invalid id")?));
+            Ok(Some(json!({"ok":true})))
+        }
+        _ => execute(&profile.db, name, op, events).map(Some),
+    }
+}
+
 pub struct Channel {
+    events: std::rc::Weak<Events>,
     manager: UserContentManager,
     channel: String,
     world: Option<String>,
@@ -170,6 +253,7 @@ impl Channel {
         let user = Rc::downgrade(profile);
         let revision = profile.extension_revision.get();
         let extension = name.to_owned();
+        let owner = channel.clone();
         let signal = manager.connect_local(
             &format!("script-message-with-reply-received::{channel}"),
             false,
@@ -188,16 +272,31 @@ impl Channel {
                     .filter(|profile| {
                         input.is_string() && revision == profile.extension_revision.get()
                     })
-                    .and_then(|profile| execute(&profile.db, &extension, &input.to_str()).ok())
-                    .unwrap_or_else(|| json!({"ok":false}));
-                reply.send(&JsValue::new_string(&context, Some(&output.to_string())));
+                    .context("Storage channel expired")
+                    .and_then(|profile| {
+                        let deferred = reply.clone();
+                        let ctx = context.clone();
+                        operation(
+                            &profile,
+                            &owner,
+                            &extension,
+                            &input.to_str(),
+                            move |event| {
+                                deferred.send(&JsValue::new_string(&ctx, Some(event)));
+                            },
+                        )
+                    })
+                    .unwrap_or_else(|_| Some(json!({"ok":false})));
+                if let Some(output) = output {
+                    reply.send(&JsValue::new_string(&context, Some(&output.to_string())));
+                }
                 Some(true.to_value())
             },
         );
         let registered = match world {
             Some(name) => manager.register_script_message_handler_with_reply(&channel, name),
             // The high-level binding misses the nullable argument. Only
-            // standalone extension popups use the default script world.
+            // standalone extension pages use the default script world.
             // SAFETY: WebKit accepts a null default world, and the manager
             // and NUL-terminated channel are borrowed for this call only.
             None => unsafe {
@@ -213,6 +312,7 @@ impl Channel {
             bail!("Could not start isolated extension storage.");
         }
         Ok(Self {
+            events: Rc::downgrade(&profile.extension_events),
             manager: manager.clone(),
             channel,
             world: world.map(str::to_owned),
@@ -227,6 +327,9 @@ impl Channel {
 
 impl Drop for Channel {
     fn drop(&mut self) {
+        if let Some(events) = self.events.upgrade() {
+            events.remove(&self.channel, None);
+        }
         if let Some(world) = &self.world {
             self.manager
                 .unregister_script_message_handler_in_world(&self.channel, world);
@@ -244,15 +347,76 @@ impl Drop for Channel {
 mod tests {
     use super::*;
     #[test]
+    fn event_values_distinguish_absent_null_and_unchanged() {
+        let db = Store::open(None).unwrap();
+        db.0.execute("INSERT INTO extensions VALUES ('Read','{}',1)", [])
+            .unwrap();
+        let events = Rc::new(Events::default());
+        let items = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let listen = || {
+            let items = items.clone();
+            events
+                .watch(
+                    "channel",
+                    "0123456789abcdef0123456789abcdef",
+                    "Read",
+                    move |event| {
+                        let reply: Value = serde_json::from_str(event).unwrap();
+                        items.borrow_mut().push(reply["value"].clone());
+                    },
+                )
+                .unwrap();
+        };
+        let run = |method: &str, argument| {
+            execute(
+                &db,
+                "Read",
+                Operation {
+                    method: method.into(),
+                    argument,
+                },
+                &events,
+            )
+        };
+        listen();
+        run("set", json!({"a":null, "__proto__":"keep"})).unwrap();
+        assert_eq!(
+            items.borrow()[0],
+            json!({"a":{"newValue":null},"__proto__":{"newValue":"keep"}})
+        );
+        listen();
+        assert!(run("set", json!(["bad"])).is_err());
+        run("set", json!({"a":null})).unwrap();
+        run("remove", json!("missing")).unwrap();
+        assert_eq!(items.borrow().len(), 1);
+        run("set", json!({"a":"new"})).unwrap();
+        assert_eq!(
+            items.borrow()[1],
+            json!({"a":{"oldValue":null,"newValue":"new"}})
+        );
+        listen();
+        run("remove", json!("a")).unwrap();
+        assert_eq!(items.borrow()[2], json!({"a":{"oldValue":"new"}}));
+        listen();
+        run("clear", Value::Null).unwrap();
+        assert_eq!(items.borrow()[3], json!({"__proto__":{"oldValue":"keep"}}));
+    }
+
+    #[test]
     fn local_storage_is_scoped_revocable_and_removed_on_uninstall() {
         let db = Store::open(None).unwrap();
         db.0.execute_batch("INSERT INTO extensions VALUES ('One','{}',1),('Two','{}',1);")
             .unwrap();
-        let run = |name, method, argument| {
+        let events = Events::default();
+        let run = |name, method: &str, argument| {
             execute(
                 &db,
                 name,
-                &json!({"method":method, "argument":argument}).to_string(),
+                Operation {
+                    method: method.into(),
+                    argument,
+                },
+                &events,
             )
         };
         run("One", "set", json!({"x":3, "y":[true]})).unwrap();
