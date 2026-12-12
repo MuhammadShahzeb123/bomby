@@ -132,7 +132,7 @@ fn import_list(
             let area=group(&results);
             match item.result{
                 Ok(ext)=>{
-                    let add=button(&area,&item.name,&format!("{}  ·  Compatible content scripts",item.version),"Add disabled");
+                    let add=button(&area,&item.name,&format!("{}  ·  Static content scripts",item.version),"Add disabled");
                     add.connect_clicked(clone!(@weak b,@weak list=>move|btn|{
                         match ext.stage(&b.profile.db){
                             Ok(added)=>{
@@ -165,7 +165,7 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box) {
     let open = button(
         &area,
         "Load unpacked",
-        "Install a local Manifest V2 or V3 content script or stylesheet.",
+        "Choose a Manifest V2 or V3 folder with content scripts or styles.",
         "Choose folder…",
     );
     open.connect_clicked(clone!(@weak b,@weak list=>move|_|{
@@ -218,7 +218,7 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box) {
         }
     }));
     pane.add(&candidates);
-    pane.add(&ui::wrap("Imported code starts disabled. Review site access before you enable it. Chrome background workers, toolbar actions and privileged APIs are unavailable.","muted"));
+    pane.add(&ui::wrap("Review site access before enabling an import. Bomby supports static scripts, styles and basic local extension storage. Background workers, toolbar actions and other Chrome APIs are unavailable.","muted"));
     heading(pane, "In this profile");
     pane.add(&list);
     installed(b, &list);

@@ -209,6 +209,9 @@ impl Store {
             CREATE TABLE IF NOT EXISTS pages(list TEXT, url TEXT, title TEXT NOT NULL, stamp INTEGER NOT NULL, PRIMARY KEY(list,url));
             CREATE INDEX IF NOT EXISTS recent ON pages(list,stamp DESC);
             CREATE TABLE IF NOT EXISTS extensions(name TEXT PRIMARY KEY, contents TEXT NOT NULL, enabled INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS extension_storage(extension TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(extension,key));
+            CREATE TRIGGER IF NOT EXISTS remove_extension_storage AFTER DELETE ON extensions
+                BEGIN DELETE FROM extension_storage WHERE extension=old.name; END;
             CREATE TABLE IF NOT EXISTS bookmark_paths(url TEXT NOT NULL,folder TEXT NOT NULL,toolbar INTEGER NOT NULL,PRIMARY KEY(url,folder,toolbar));
             CREATE TRIGGER IF NOT EXISTS remove_bookmark_paths AFTER DELETE ON pages WHEN old.list='Bookmarks'
                 BEGIN DELETE FROM bookmark_paths WHERE url=old.url; END;

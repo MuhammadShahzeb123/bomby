@@ -53,7 +53,7 @@ def seed():
                         for i in range(HISTORY_ROWS)))
         db.execute("INSERT INTO urls VALUES('https://auth.example/?code=demo','Skipped',1)")
     for letter, manifest in [
-        ("a", {"name": "Fixture reader", "content_scripts": [
+        ("a", {"name": "Fixture reader", "permissions": ["storage"], "content_scripts": [
             {"matches": ["*://127.0.0.1/*"], "exclude_matches": ["*://127.0.0.1/skip*"],
              "css": ["reader.css"], "js": ["reader.js"]},
             {"matches": ["http://127.0.0.1/proof*"], "js": ["proof.js"]}]}),
@@ -71,7 +71,16 @@ def seed():
             const root = document.documentElement;
             if (root.dataset.first === 'yes' && typeof window.fromPage === 'undefined'
                 && getComputedStyle(root).getPropertyValue('--fixture-style').trim() === 'yes') {
-                document.title = 'Extension passed';
+                (async () => {
+                    const {visits} = await chrome.storage.local.get({visits: 0});
+                    await chrome.storage.local.set({visits: visits + 1, temporary: 1});
+                    await chrome.storage.local.remove("temporary");
+                    const keys = await browser.storage.local.getKeys();
+                    if (keys.length !== 1 || keys[0] !== "visits") throw new Error("key count");
+                    chrome.storage.local.get("visits", result => {
+                        document.title = "Extension passed " + result.visits;
+                    });
+                })().catch(error => document.title = "Storage error " + error.message);
             }
         """)
     with zipfile.ZipFile(HOME / "takeout.zip", "w", zipfile.ZIP_DEFLATED) as z:
@@ -104,7 +113,9 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         name = {"/alpha": "Alpha", "/bravo": "Bravo", "/proof": "No extension",
                 "/skip": "Excluded"}.get(self.path, "Page")
-        self.wfile.write((f"<title>{name}</title><script>window.fromPage = true;</script>"
+        self.wfile.write((f"<title>{name}</title><script>window.fromPage = true;"
+                          "if(window.chrome?.storage || window.browser?.storage) document.title='API leaked';"
+                          "</script>"
                           "<body><a href='/download'>Download</a></body>").encode())
 
 
@@ -246,7 +257,11 @@ def migrate():
     click("Allow and enable")
     wait(lambda: query("Chrome-Default", "SELECT enabled FROM extensions") == [(1,)], "consent")
     navigate(server_url + "/proof")
-    page("Extension passed")
+    page("Extension passed 1")
+    key("ctrl+r")
+    page("Extension passed 2")
+    assert query("Chrome-Default", "SELECT key,value FROM extension_storage") == [("visits", "2")]
+    assert not query("Default", "SELECT key,value FROM extension_storage")
     navigate(server_url + "/skip")
     page("Excluded")
     time.sleep(.5)
@@ -257,7 +272,7 @@ def migrate():
     page("No extension", True)
     key("ctrl+shift+w")
     page("Excluded")
-    print("Consent, CSS, two isolated scripts, include/exclude and private-window isolation passed.")
+    print("Consent, CSS, isolated scripts, storage, exclusions and private-window isolation passed.")
     (HOME / "Downloads/sample.txt").write_text("old")
     navigate(server_url + "/download")
     target = HOME / "Downloads/sample (1).txt"

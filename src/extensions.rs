@@ -1,10 +1,13 @@
 //! A deliberately limited compatibility layer for declarative Chrome content
 //! scripts. A profile import never runs code. Each install needs separate consent.
-use crate::{data::Store, files};
+mod storage;
+use crate::{data::Store, files, profile::Profile};
 use anyhow::{bail, ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
+use std::rc::Rc;
+pub use storage::Channel;
 use webkit2gtk::{
     UserContentInjectedFrames::{AllFrames, TopFrame},
     UserContentManager, UserContentManagerExt, UserScript, UserScriptInjectionTime, UserStyleLevel,
@@ -16,6 +19,8 @@ pub struct Extension {
     pub name: String,
     #[serde(default)]
     pub version: String,
+    #[serde(default)]
+    storage: bool,
     // Preserve the on-disk representation used by Bomby 0.1 and 0.2.
     #[serde(flatten)]
     first: Script,
@@ -161,13 +166,23 @@ impl Script {
         })
     }
 
-    fn inject(&self, manager: &UserContentManager, world: &str) {
+    fn inject(&self, manager: &UserContentManager, world: &str, api: Option<&str>) {
         let sites: Vec<_> = self.matches.iter().map(String::as_str).collect();
         if sites.is_empty() {
             return;
         }
         let excluded: Vec<_> = self.exclude_matches.iter().map(String::as_str).collect();
         let frames = if self.all_frames { AllFrames } else { TopFrame };
+        if let Some(api) = api {
+            manager.add_script(&UserScript::for_world(
+                api,
+                frames,
+                UserScriptInjectionTime::Start,
+                world,
+                &sites,
+                &excluded,
+            ));
+        }
         for css in &self.css {
             manager.add_style_sheet(&UserStyleSheet::new(
                 css,
@@ -257,8 +272,15 @@ impl Extension {
                     bail!("{reason}");
                 }
             }
+            let permissions = strings(&m, "permissions")?;
+            for permission in &permissions {
+                ensure!(
+                    permission == "storage",
+                    "Requires permission {}",
+                    files::clean(permission, 65)
+                );
+            }
             for key in [
-                "permissions",
                 "host_permissions",
                 "optional_permissions",
                 "optional_host_permissions",
@@ -281,6 +303,7 @@ impl Extension {
             Ok(Self {
                 name: name.clone(),
                 version: version.clone(),
+                storage: !permissions.is_empty(),
                 first,
                 more,
             })
@@ -298,7 +321,8 @@ impl Extension {
         std::iter::once(&self.first).chain(self.more.iter())
     }
     pub fn scopes(&self) -> String {
-        self.scripts()
+        let mut summary = self
+            .scripts()
             .map(|script| {
                 let mut summary = script.matches.join(", ");
                 if !script.exclude_matches.is_empty() {
@@ -311,7 +335,11 @@ impl Extension {
                 summary
             })
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("\n");
+        if self.storage {
+            summary.push_str("\nSave up to 10 MiB of local extension data in this profile.");
+        }
+        summary
     }
     // Never replace an enabled extension with unreviewed content bearing the same name.
     pub fn stage(&self, db: &Store) -> Result<bool> {
@@ -328,19 +356,36 @@ impl Extension {
         db.0.execute("UPDATE extensions SET enabled=1 WHERE name=?", [&self.name])?;
         Ok(())
     }
-    pub fn apply(db: &Store, manager: &UserContentManager) -> Result<()> {
+    pub fn apply(profile: &Rc<Profile>, manager: &UserContentManager) -> Result<Vec<Channel>> {
         manager.remove_all_scripts();
         manager.remove_all_style_sheets();
-        let mut stmt =
-            db.0.prepare("SELECT contents FROM extensions WHERE enabled=1 ORDER BY rowid")?;
-        for entry in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            let ext: Self = serde_json::from_str(&entry?)?;
-            let world = format!("bomby.extension.{}", ext.name);
+        let mut channels = Vec::new();
+        if profile.private() {
+            return Ok(channels);
+        }
+        let mut stmt = profile
+            .db
+            .0
+            .prepare("SELECT name,contents FROM extensions WHERE enabled=1 ORDER BY rowid")?;
+        let mut data = stmt.query([])?;
+        while let Some(row) = data.next()? {
+            let name = row.get_ref(0)?.as_str()?;
+            let ext: Self = serde_json::from_str(row.get_ref(1)?.as_str()?)?;
+            ensure!(name == ext.name, "Extension identity mismatch.");
+            let world = format!("bomby.extension.{}", glib::uuid_string_random());
+            let api = if ext.storage {
+                let handle = Channel::register(profile, manager, &world, name)?;
+                let api = handle.script();
+                channels.push(handle);
+                Some(api)
+            } else {
+                None
+            };
             for s in ext.scripts() {
-                s.inject(manager, &world);
+                s.inject(manager, &world, api.as_deref());
             }
         }
-        Ok(())
+        Ok(channels)
     }
 }
 

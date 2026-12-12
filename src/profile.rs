@@ -1,6 +1,6 @@
 use crate::{
     data::{profile_dir, root, Store},
-    extensions::Extension,
+    extensions::{Channel, Extension},
 };
 use anyhow::Result;
 use std::{
@@ -29,6 +29,7 @@ pub struct Engine {
     pub context: WebContext,
     pub settings: Settings,
     pub content: UserContentManager,
+    channels: RefCell<Vec<Channel>>,
 }
 impl Profile {
     pub fn open(name: &str, private: bool) -> Result<Rc<Self>> {
@@ -84,9 +85,10 @@ impl Profile {
                 context,
                 settings: Settings::new(),
                 content: UserContentManager::new(),
+                channels: RefCell::default(),
             };
             self.configure(&engine);
-            if let Err(e) = Extension::apply(&self.db, &engine.content) {
+            if let Err(e) = self.install_extensions(&engine) {
                 eprintln!("Extensions: {e}")
             }
             engine
@@ -183,9 +185,16 @@ impl Profile {
             _ => vec![],
         }
     }
-    pub fn refresh_extensions(&self) -> Result<()> {
+    fn install_extensions(self: &Rc<Self>, engine: &Engine) -> Result<()> {
+        engine.channels.borrow_mut().clear();
+        engine
+            .channels
+            .replace(Extension::apply(self, &engine.content)?);
+        Ok(())
+    }
+    pub fn refresh_extensions(self: &Rc<Self>) -> Result<()> {
         if let Some(engine) = self.engine.get() {
-            Extension::apply(&self.db, &engine.content)?;
+            self.install_extensions(engine)?;
         }
         Ok(())
     }
