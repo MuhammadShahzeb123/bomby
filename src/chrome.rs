@@ -1,12 +1,14 @@
 //! User-initiated, one-way migration from local Chrome and Chromium profiles.
 //! Read only the explicit file types below. A Google web login is independent
 //! of these local files. The source profile is never opened as a Bomby profile.
+pub(crate) mod visits;
+
 use crate::{
     data::{self, Store},
     extensions, files,
 };
 use anyhow::{ensure, Context, Result};
-use rusqlite::{params, Connection, OpenFlags};
+use rusqlite::params;
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -14,7 +16,6 @@ use std::{
     env, fs,
     os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 const MIB: u64 = 1024 * 1024;
@@ -300,49 +301,6 @@ pub(crate) fn add_bookmarks(
     Ok(count)
 }
 
-fn history(db: &Store, file: &Path) -> Result<usize> {
-    ensure!(files::regular(file), "Not a regular History database");
-    for name in ["History-wal", "History-shm", "History-journal"] {
-        let sidecar = file.with_file_name(name);
-        ensure!(
-            !sidecar.is_symlink(),
-            "Unexpected link in the History database"
-        );
-    }
-    let src = Connection::open_with_flags(
-        file,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )?;
-    src.busy_timeout(Duration::from_millis(600))?;
-    src.execute_batch("PRAGMA query_only=ON;PRAGMA trusted_schema=OFF;BEGIN")?;
-    ensure!(
-        src.query_row(
-            "SELECT 1 FROM sqlite_schema WHERE name='urls' AND type='table'",
-            [],
-            |_| Ok(())
-        )
-        .is_ok(),
-        "No Chrome history table found"
-    );
-    let mut select = src.prepare(
-        "SELECT url,substr(coalesce(title,''),1,512),last_visit_time FROM urls
-         WHERE typeof(url)='text' AND length(url)<=65536 AND last_visit_time>0",
-    )?;
-    let mut rows = select.query([])?;
-    let mut insert =
-        db.0.prepare_cached("INSERT OR IGNORE INTO pages VALUES ('History',?,?,?)")?;
-    let mut count = 0;
-    while let Some(row) = rows.next()? {
-        let Some(url) = row.get_ref(0)?.as_str().ok().and_then(data::reusable_url) else {
-            continue;
-        };
-        let title = files::clean(row.get_ref(1)?.as_str().unwrap_or(""), 512);
-        let date = stamp(row.get::<_, i64>(2).unwrap_or_default());
-        count += insert.execute(params![url.as_str(), title, date])?;
-    }
-    Ok(count)
-}
-
 fn provider(prefs: &Value) -> Option<&'static str> {
     let template = &prefs["default_search_provider_data"]["template_url_data"];
     let key = template["keyword"]
@@ -596,7 +554,7 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
         }
     }
     if options.history && dir.join("History").exists() {
-        match section(&db, || history(&db, &dir.join("History"))) {
+        match section(&db, || visits::import(&db, &dir.join("History"))) {
             Ok(n) => report.history = n,
             Err(e) => report.issues.push(format!(
                 "History skipped · {e}. Close {} and import again.",
@@ -644,6 +602,7 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
 mod tests {
     use super::*;
     use crate::data::List;
+    use rusqlite::Connection;
     use serde_json::json;
     use std::os::unix::fs::symlink;
 

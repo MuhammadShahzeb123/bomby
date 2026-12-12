@@ -952,6 +952,78 @@ def preferred_profile():
     print("Chose a startup profile, restarted, opened an external link and checked --profile.")
 
 
+def new_visits():
+    # Simulate later visits in our synthetic source. Only this fixture writer
+    # changes it. Verify the source is unchanged after each browser run.
+    global app
+    source = CHROME / "Default" / "History"
+    assert CHROME.parent == HOME / "config" and source.is_file()
+    profile = "Chrome-Default"
+    visits = "SELECT title FROM pages WHERE list='History' AND url LIKE 'https://updates.test/%' ORDER BY url"
+    enabled = "SELECT value FROM prefs WHERE key='chrome_history_startup'"
+
+    def record(number):
+        with sqlite3.connect(source) as db:
+            db.execute("INSERT INTO urls VALUES(?,?,?)",
+                       (f"https://updates.test/{number}", f"Visit {number}", 13340569000000000+number))
+        return checksums()
+
+    def close(expected):
+        key("ctrl+shift+w")
+        assert app.wait(timeout=15) == 0
+        assert checksums() == expected
+
+    before = record(1)
+    args = [sys.argv[1], "--profile", profile, "bomby://settings/profiles"]
+    app = subprocess.Popen(args)
+    page("Settings")
+    element("Refresh now", "push button")
+    assert query(profile, enabled) == [("0",)]
+    assert not query(profile, visits)
+    click("Refresh now")
+    element("Updated 1 page in history.", "label")
+    assert query(profile, visits) == [("Visit 1",)]
+    click("Refresh now")
+    element("History is up to date.", "label")
+    title = "Check when this profile opens"
+    click(title, "toggle button")
+    wait(lambda: query(profile, enabled) == [("1",)], "opt-in with switch")
+    click(title, "label")
+    wait(lambda: query(profile, enabled) == [("0",)], "opt-out with label")
+    click(title, "label")
+    wait(lambda: query(profile, enabled) == [("1",)], "opt-in to checking on startup")
+    close(before)
+
+    before = record(2)
+    app = subprocess.Popen([sys.argv[1], "--private", "--profile", profile])
+    page("New tab", True)
+    close(before)
+    assert query(profile, visits) == [("Visit 1",)]
+
+    app = subprocess.Popen(args)
+    page("Settings")
+    wait(lambda: query(profile, visits) == [("Visit 1",), ("Visit 2",)], "new visits after startup")
+    assert not query("Default", visits)
+    assert not query("Chrome-Profile-2", visits)
+    key("ctrl+h")
+    page("History")
+    click("Clear history")
+    window("Clear browsing history")
+    click("Clear history")
+    wait(lambda: not query(profile, enabled) and not query(profile, visits), "history disconnected")
+    close(before)
+
+    before = record(3)
+    app = subprocess.Popen(args)
+    page("Settings")
+    element("Import all profiles", "push button")
+    assert not query(profile, visits)
+    assert not query(profile, enabled)
+    assert not query(profile, "SELECT value FROM prefs WHERE key='chrome_history_link'")
+    close(before)
+    print("Manual history refresh, opt-in on startup, private isolation and disconnect after clearing passed.")
+
+
 def permissions():
     key("ctrl+n")
     page("New tab")
@@ -1021,7 +1093,8 @@ if __name__ == "__main__":
         assert app.wait(timeout=12) == 0
         preferred_profile()
         assert before == checksums()
-        print("Desktop test passed. Chrome source files are unchanged.")
+        new_visits()
+        print("Desktop test passed. Bomby left Chrome source files unchanged.")
     finally:
         if app.poll() is None:
             app.terminate()

@@ -60,7 +60,13 @@ For more control, choose **Import Chrome** on a new tab or open `bomby://setting
 | Blocked permissions | Supported global and exact site blocks for location, camera, microphone and notifications. Sites must request access again. |
 | Extensions | Compatible local extensions are copied and left disabled for review. Import both Settings and Extensions to bring over compatible toolbar pins. The report explains skipped extensions. |
 
-The importer reads the selected sources on a worker thread. It remembers which local profile came from which folder, skips duplicate links and preserves existing settings on repeat imports. This is a one-time transfer each time you click Import. If you imported with 0.3.0, run it again with **Settings** and **Extensions** selected to pick up shortcuts, permission blocks and pins.
+The importer works in the background. It remembers which profile came from which folder, skips duplicate links, preserves local settings and uses the newer visit when the same URL appears in both histories. To update a profile from 0.3.0, import it again with **History**, **Settings** and **Extensions** selected.
+
+### Pick up new Chrome visits
+
+In an imported profile, choose **Settings → Your profiles → Local history refresh → Refresh now**. To check automatically after that profile’s first regular window opens, turn on **Check when this profile opens**. This option starts off. Private windows skip the check.
+
+Refresh reads new visits from the matching local Chrome or Chromium history file. It leaves Chrome unchanged. Clearing history or turning off **Save browsing history** disconnects refresh. If the file has been replaced, import the profile again to reconnect. For a folder outside the detected locations, use **Choose folder** again. Each refresh checks up to 5,000 new entries or about 16 MiB of links and titles. Bomby tells you if more remain.
 
 **Sign in to sites again in Bomby.** Chrome cookies, signed-in sessions, passwords, passkeys, payment data and extension storage stay in the source browser. Opening Google Accounts signs you into Google’s website if Google accepts the browser. It does not enable Chrome Sync. Google [restricts access to private Chrome APIs](https://blog.chromium.org/2021/01/limiting-private-api-availability-in.html).
 
@@ -158,6 +164,8 @@ tests/idle.sh /usr/bin/bomby
 ```
 
 The desktop tests use temporary profiles, local fixtures and Xvfb. The keyring test uses a separate D-Bus session and a synthetic login. The cache test checks repeat loads within a window and across restarts. The startup script runs five new processes on one temporary profile. It times Rust main to the first GTK draw callback and samples the main process’s resident memory 300 ms later. This excludes launch overhead before main, page loading and child process memory.
+
+To check Wayland separately, install `weston` and `x11-utils` alongside the desktop test packages and run `tests/wayland.sh /usr/bin/bomby`. This opens a nested Wayland desktop on Xvfb with XWayland disabled.
 
 The idle test takes about six minutes. It waits through a real five-minute timer and verifies that the active tab, a pin and a draft survive while an untouched page reloads on selection.
 

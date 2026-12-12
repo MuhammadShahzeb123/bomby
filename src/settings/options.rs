@@ -250,7 +250,7 @@ fn privacy(b: &Rc<Browser>, pane: &gtk::Box) {
             &area,
             "history",
             "Save browsing history",
-            "Turning this off also clears saved tabs, including pins.",
+            "Turning this off clears saved tabs and pins and disconnects local history refresh.",
             true,
         );
         let history = button(

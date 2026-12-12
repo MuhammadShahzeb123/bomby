@@ -71,7 +71,8 @@ impl Browser {
         urls: Vec<String>,
         timing: Option<Instant>,
     ) {
-        let launch = if profile.private() || !Self::windows(&profile).is_empty() {
+        let first_regular = !profile.private() && Self::windows(&profile).is_empty();
+        let launch = if !first_regular {
             crate::session::Launch {
                 urls,
                 ..Default::default()
@@ -194,7 +195,12 @@ impl Browser {
             clone!(@weak b => @default-return glib::Propagation::Proceed, move |_, _| {
                 if first.replace(false) {
                     crate::trace(timing, "first draw");
-                    glib::idle_add_local_once(clone!(@weak b => move || b.load_initial_sites(timing)));
+                    glib::idle_add_local_once(clone!(@weak b => move || {
+                        b.load_initial_sites(timing);
+                        if first_regular {
+                            settings::check_for_visits(&b);
+                        }
+                    }));
                 }
                 glib::Propagation::Proceed
             }),
@@ -310,16 +316,8 @@ impl Browser {
         });
     }
     pub fn set(self: &Rc<Self>, key: &str, value: &str) {
-        if let Err(e) = self.profile.db.set(key, value) {
+        if let Err(e) = self.profile.db.change_setting(key, value) {
             return self.notify(&e.to_string());
-        }
-        if key == "history" && value == "0" || key == "startup" && value != "restore" {
-            if let Err(error) = self.profile.db.0.execute(
-                "DELETE FROM prefs WHERE key IN ('session','session_active') OR (key='pinned_tabs' AND ?)",
-                [key == "history"],
-            ) {
-                self.notify(&error.to_string());
-            }
         }
         self.changed(key);
     }

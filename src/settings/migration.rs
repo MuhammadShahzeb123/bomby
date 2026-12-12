@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    chrome::{self, Options, Report, Source},
+    chrome::{self, visits, Options, Report, Source},
     files,
 };
 use std::cell::{Cell, RefCell};
@@ -8,6 +8,7 @@ use std::cell::{Cell, RefCell};
 #[derive(Default)]
 struct Job {
     running: Cell<bool>,
+    refreshing: Cell<bool>,
     status: RefCell<String>,
     results: RefCell<Vec<Result<Report, String>>>,
     listeners: RefCell<Vec<glib::WeakRef<gtk::Box>>>,
@@ -165,6 +166,83 @@ fn start(b: &Rc<Browser>, sources: Vec<Source>, options: Options) {
     }));
 }
 
+pub(crate) fn check_for_visits(b: &Rc<Browser>) {
+    if !b.profile.private()
+        && b.profile.db.flag(visits::AUTO, false)
+        && b.profile.db.flag("history", true)
+        && !b.profile.db.get(visits::LINK, "").is_empty()
+    {
+        refresh_visits(b, None);
+    }
+}
+
+fn history_controls(b: &Rc<Browser>, pane: &gtk::Box, sources: &[Source]) {
+    let db = &b.profile.db;
+    if b.profile.private() || !db.flag("history", true) || db.get(visits::LINK, "").is_empty() {
+        return;
+    }
+    heading(pane, "Local history refresh");
+    let area = group(pane);
+    if let Some(source) = visits::matching(sources, db) {
+        let control = button(&area, &format!("New visits from {source}"),
+            "Add new visits from this computer. Newer visits in Bomby take priority. Nothing is sent back to Chrome.",
+            "Refresh now");
+        control.connect_clicked(clone!(@weak b => move |btn| refresh_visits(&b,Some(btn))));
+    } else {
+        area.add(&message("The original profile was not detected. To add more visits, choose its folder in Import browser data."));
+        if !db.flag(visits::AUTO, false) {
+            return;
+        }
+    }
+    toggle(b, &area, visits::AUTO, "Check when this profile opens",
+        "Read new history from the same local folder after the first regular window opens. Clearing or turning off history disconnects it.", false);
+}
+
+fn refresh_visits(b: &Rc<Browser>, button: Option<&Button>) {
+    let Some(dir) = b.profile.dir.clone() else {
+        return;
+    };
+    let task = job(b);
+    if task.refreshing.replace(true) {
+        return b.notify("Checking for new visits…");
+    }
+    let automatic = button.is_none();
+    if let Some(control) = button {
+        control.set_sensitive(false);
+        control.set_label("Checking…");
+    }
+    let control = button.map(|button| button.downgrade());
+    let owner = Rc::downgrade(b);
+    glib::MainContext::default().spawn_local(async move {
+        let result = gio::spawn_blocking(move || visits::refresh(&dir, automatic)).await;
+        task.refreshing.set(false);
+        if let Some(control) = control.and_then(|button| button.upgrade()) {
+            control.set_label("Refresh now");
+            control.set_sensitive(true);
+        }
+        let Some(b) = owner.upgrade().filter(|b| b.window.is_visible()) else {
+            return;
+        };
+        match result {
+            Ok(Ok(update)) => {
+                if update.more {
+                    b.notify("History updated. Choose Refresh now again for more visits.");
+                } else if update.changed == 0 {
+                    if !automatic {
+                        b.notify("History is up to date.");
+                    }
+                } else if update.changed == 1 {
+                    b.notify("Updated 1 page in history.");
+                } else {
+                    b.notify(&format!("Updated {} pages in history.", update.changed));
+                }
+            }
+            Ok(Err(error)) => b.notify(&format!("History refresh skipped · {error}")),
+            Err(_) => b.notify("Could not check for new visits."),
+        }
+    });
+}
+
 fn edit_name(b: &Rc<Browser>) {
     let dlg = dialogs::dialog(
         b,
@@ -228,9 +306,10 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
         "Add or open",
     );
     add.connect_clicked(clone!(@weak b => move |_| dialogs::profiles(&b)));
+    let profiles = chrome::discover();
+    history_controls(b, pane, &profiles);
     heading(pane, "Move from Chrome");
     let source = group(pane);
-    let profiles = chrome::discover();
     if !profiles.is_empty() {
         let text = match profiles.len() {
             1 => "1 local profile found".to_owned(),

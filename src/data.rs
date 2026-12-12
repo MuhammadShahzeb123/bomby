@@ -321,6 +321,44 @@ impl Store {
             .execute("INSERT OR REPLACE INTO prefs VALUES (?,?)", [key, value])?;
         Ok(())
     }
+    /// Settings affecting stored activity also invalidate any pending
+    /// history refresh. Make that change atomic with the user's choice.
+    pub fn change_setting(&self, key: &str, value: &str) -> Result<()> {
+        let disable_history = key == "history" && value == "0";
+        if !(disable_history || key == "startup" && value != "restore") {
+            return self.set(key, value);
+        }
+        let tx = self.0.unchecked_transaction()?;
+        self.set(key, value)?;
+        if disable_history {
+            self.disconnect_history()?;
+        } else {
+            tx.execute(
+                "DELETE FROM prefs WHERE key IN ('session','session_active')",
+                [],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn disconnect_history(&self) -> Result<()> {
+        self.0.execute(
+            "DELETE FROM prefs WHERE key IN ('session','session_active','pinned_tabs',
+                'chrome_history_link','chrome_history_startup')",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_history(&self) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        self.remove(List::History, None)?;
+        self.disconnect_history()?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn site_zoom(&self, host: &str) -> Option<i32> {
         self.0
             .prepare_cached("SELECT percent FROM site_zoom WHERE host=?")

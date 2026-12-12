@@ -5,7 +5,7 @@ mod bookmarks;
 pub(crate) use bookmarks::edit as edit_bookmark;
 mod library;
 mod migration;
-pub(crate) use migration::prefer_profile;
+pub(crate) use migration::{check_for_visits, prefer_profile};
 mod options;
 mod permissions;
 mod shortcuts;
@@ -44,7 +44,7 @@ const fn section(
 }
 
 const SECTIONS:&[Section]=&[
-    section("profiles","Your profiles","user","Change your name, add a profile, choose the startup profile for external links or open Google Accounts"),
+    section("profiles","Your profiles","user","Change your name, add a profile, choose the startup profile, refresh local Chrome history or open Google Accounts"),
     section("import","Import browser data","download","Chrome and Chromium profiles, bookmarks, history, settings, extensions and Google Takeout"),
     section("autofill","Autofill and passwords","key","Password manager, contact details, passkeys and desktop keyring"),
     section("privacy","Privacy and security","shield","Clear browsing data, cookies, site permissions, JavaScript, images, full screen, tracking prevention and history"),
@@ -273,6 +273,7 @@ fn settings_search_ranks_titles_before_descriptions() {
     assert_eq!(matching("import")[0].key, "import");
     assert_eq!(matching("microphone")[0].key, "permissions");
     assert_eq!(matching("diagnostics")[0].key, "system");
+    assert_eq!(matching("refresh history")[0].key, "profiles");
     assert_eq!(matching("unload background tabs")[0].key, "performance");
 }
 fn fill(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
@@ -367,7 +368,39 @@ fn line(title: &str, description: &str, widget: &impl IsA<gtk::Widget>) -> gtk::
     if !description.is_empty() {
         copy.add(&ui::wrap(description, "muted"));
     }
-    row.pack_start(&copy, true, true, 0);
+    if let Some(switch) = widget.as_ref().downcast_ref::<gtk::Switch>() {
+        // Keep one keyboard stop and give the label the same mouse and
+        // touch behavior as the associated switch. The targets are siblings.
+        let label = gtk::EventBox::new();
+        label.set_visible_window(false);
+        label.add(&copy);
+        use gtk::gdk::EventMask;
+        label.add_events(
+            EventMask::BUTTON_PRESS_MASK
+                | EventMask::BUTTON_RELEASE_MASK
+                | EventMask::LEAVE_NOTIFY_MASK,
+        );
+        let pressed = Rc::new(std::cell::Cell::new(false));
+        label.connect_button_press_event(clone!(@strong pressed => move |_,event| {
+            pressed.set(event.button() == 1);
+            glib::Propagation::Proceed
+        }));
+        label.connect_leave_notify_event(clone!(@strong pressed => move |_,_| {
+            pressed.set(false);
+            glib::Propagation::Proceed
+        }));
+        label.connect_button_release_event(
+            clone!(@weak switch => @default-return glib::Propagation::Proceed, move |_,event| {
+                if pressed.replace(false) && event.button() == 1 && switch.is_sensitive() {
+                    switch.set_active(!switch.is_active());
+                }
+                glib::Propagation::Proceed
+            }),
+        );
+        row.pack_start(&label, true, true, 0);
+    } else {
+        row.pack_start(&copy, true, true, 0);
+    }
     widget.set_valign(gtk::Align::Center);
     row.pack_end(widget, false, false, 0);
     row

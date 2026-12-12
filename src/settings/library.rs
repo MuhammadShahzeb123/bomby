@@ -219,7 +219,7 @@ pub(super) fn render(b: &Rc<Browser>, page: &gtk::Box, route: &str) {
         });
         clear.style_context().add_class("action");
         clear.connect_clicked(clone!(@weak b => move |_| {
-            let sql = if list.is_none() {
+            let result = if list.is_none() {
                 if !dialogs::confirm(
                     &b,
                     "Clear download history",
@@ -228,19 +228,19 @@ pub(super) fn render(b: &Rc<Browser>, page: &gtk::Box, route: &str) {
                 ) {
                     return;
                 }
-                "DELETE FROM transfers;"
+                b.profile.db.0.execute_batch("DELETE FROM transfers;").map_err(anyhow::Error::from)
             } else {
                 if !dialogs::confirm(
                     &b,
                     "Clear browsing history",
                     "Clear history",
-                    "Clear this profile’s history and saved startup session?",
+                    "Clear this profile’s history, saved tabs and pins? Local history refresh will also turn off.",
                 ) {
                     return;
                 }
-                "DELETE FROM pages WHERE list='History';DELETE FROM prefs WHERE key IN ('session','session_active','pinned_tabs');"
+                b.profile.db.clear_history()
             };
-            if let Err(e) = b.profile.db.0.execute_batch(sql) {
+            if let Err(e) = result {
                 return b.notify(&e.to_string());
             }
             b.act("reload");
