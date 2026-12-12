@@ -1011,6 +1011,9 @@ def new_visits():
     window("Clear browsing history")
     click("Clear history")
     wait(lambda: not query(profile, enabled) and not query(profile, visits), "history disconnected")
+    # The database commits before the window manager has handed keyboard
+    # focus back to the history tab. Target that window before closing it.
+    page("History")
     close(before)
 
     before = record(3)
