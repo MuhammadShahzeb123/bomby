@@ -26,3 +26,6 @@ incremental = false
 
 [profile.release]
 strip = true
+
+[build-dependencies]
+resvg = { version = "0.51.0", default-features = false }

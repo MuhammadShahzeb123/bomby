@@ -10,7 +10,10 @@ use std::rc::Rc;
 
 pub fn logo(size: i32) -> Pixbuf {
     thread_local! {
-        static LOGO:Pixbuf=Pixbuf::from_read(std::io::Cursor::new(include_bytes!("../assets/bomby.svg"))).unwrap();
+        static LOGO: Pixbuf = Pixbuf::from_bytes(
+            &glib::Bytes::from_static(include_bytes!(concat!(env!("OUT_DIR"), "/logo.rgba"))),
+            gtk::gdk_pixbuf::Colorspace::Rgb, true, 8, 128, 128, 512,
+        );
     }
     LOGO.with(|img| {
         img.scale_simple(size, size, gtk::gdk_pixbuf::InterpType::Hyper)
