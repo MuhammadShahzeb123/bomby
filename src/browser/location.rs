@@ -405,7 +405,7 @@ impl Browser {
             ui::set_symbol(&loc.star, if saved { "saved" } else { "star" }, 18);
             ui::class(&loc.star, "marked", saved);
             loc.star.set_tooltip_text(Some(if saved {
-                "Remove bookmark  ·  Ctrl+D"
+                "Edit bookmark  ·  Ctrl+D"
             } else {
                 "Bookmark this page  ·  Ctrl+D"
             }));

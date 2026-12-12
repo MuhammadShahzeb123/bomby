@@ -246,22 +246,14 @@ impl Browser {
                     "star" => {
                         if let Some(uri) = web.uri() {
                             let db = &self.profile.db;
-                            let remove = db.contains(List::Bookmarks, &uri);
-                            let result = if remove {
-                                db.remove(List::Bookmarks, Some(&uri))
+                            if db.contains(List::Bookmarks, &uri) {
+                                settings::edit_bookmark(self, Some(&uri));
+                            } else if let Err(e) = db.save(List::Bookmarks, &uri, &web::title(&web))
+                            {
+                                self.notify(&e.to_string());
                             } else {
-                                db.save(List::Bookmarks, &uri, &web::title(&web))
-                            };
-                            match result {
-                                Ok(()) => {
-                                    self.notify(if remove {
-                                        "Bookmark removed"
-                                    } else {
-                                        "Bookmark added"
-                                    });
-                                    self.changed("bookmarks");
-                                }
-                                Err(e) => self.notify(&e.to_string()),
+                                self.changed("bookmarks");
+                                self.notify("Bookmark saved. Select the star to edit it.");
                             }
                         }
                     }

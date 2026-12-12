@@ -183,6 +183,12 @@ class Site(http.server.BaseHTTPRequestHandler):
         if self.path == "/unload":
             self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        if self.path == "/controls":
+            self.wfile.write(b"""<script>
+                sessionStorage.loads = +(sessionStorage.loads || 0) + 1;
+                document.title = "Controls " + sessionStorage.loads;
+                </script>""")
+            return
         if self.path == "/permissions":
             self.wfile.write(b"""<title>Permission fixture</title><body>
                 <style>body{display:grid;grid-template-columns:1fr 1fr;height:92vh}</style>
@@ -687,6 +693,54 @@ def failures():
     print("Blocked an untrusted certificate and retried an offline page without logging failures.")
 
 
+def bookmarks():
+    key("ctrl+n")
+    page("New tab")
+    # Click the centre of controls whose icon changed after the first draw.
+    # A GTK drawing area with its own GDK window can block just that region.
+    navigate(server_url + "/controls")
+    page("Controls 1")
+    click("Reload")
+    page("Controls 2")
+    click("Site information and settings")
+    element("Manage site data", "push button")
+    key("Escape")
+    navigate(server_url + "/alpha")
+    page("Alpha")
+    key("ctrl+d")
+    select = "SELECT title FROM pages WHERE list='Bookmarks' AND url='" + server_url + "/alpha'"
+    wait(lambda: query("Default", select) == [("Alpha",)], "new bookmark")
+    click("Edit bookmark")
+    window("Edit bookmark")
+    click("Bookmark name", None)
+    key("ctrl+a")
+    x("type", "--delay", 20, "Keep this title")
+    click("Bookmark folder 1", None)
+    x("type", "--delay", 20, "Research")
+    click("Save")
+    wait(lambda: query("Default", select) == [("Keep this title",)], "edited bookmark")
+    assert query("Default", "SELECT folder,toolbar FROM bookmark_paths WHERE folder='Research'") == [("Research", 1)]
+    page("Alpha")
+    key("ctrl+d")
+    window("Edit bookmark")
+    click("Cancel")
+    assert query("Default", select) == [("Keep this title",)]
+    page("Alpha")
+    key("ctrl+shift+o")
+    page("Bookmarks")
+    click("Export bookmarks")
+    window("Export bookmarks")
+    element("Save", "push button")
+    time.sleep(.6)
+    key("Return")
+    output = HOME / "Downloads/Bookmarks.html"
+    wait(output.exists, "HTML bookmarks file")
+    assert "Keep this title" in output.read_text() and "Research" in output.read_text()
+    page("Bookmarks")
+    key("ctrl+shift+w")
+    print("A second star click edited the bookmark. Cancel preserved it and HTML export included the folder.")
+
+
 def permissions():
     key("ctrl+n")
     page("New tab")
@@ -741,6 +795,7 @@ if __name__ == "__main__":
         unloading()
         sites()
         failures()
+        bookmarks()
         permissions()
         assert before == checksums()
         key("ctrl+shift+w")

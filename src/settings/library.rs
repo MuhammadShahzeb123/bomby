@@ -112,8 +112,22 @@ fn load(b: &Rc<Browser>, pane: &gtk::Box, list: Option<List>, query: &str, offse
         line.set_margin(7);
         line.pack_start(&open, true, true, 0);
         line.add(&ui::label(&stamp, "muted"));
+        if list == Some(List::Bookmarks) {
+            let edit = ui::icon("edit", 17, "Edit bookmark", "");
+            ui::accessible_name(&edit, &format!("Edit bookmark for {value}"));
+            let text = query.to_string();
+            edit.connect_clicked(clone!(@weak b, @weak pane, @strong value => move |_| {
+                if edit_bookmark(&b,Some(&value)){
+                    load(&b,&pane,Some(List::Bookmarks),&text,0);
+                }
+            }));
+            line.add(&edit);
+        }
         let delete = ui::icon("trash", 17, "Remove from list", "");
         delete.connect_clicked(clone!(@weak b, @weak group, @weak line => move |_| {
+            if list==Some(List::Bookmarks) && !dialogs::confirm(&b,"Remove this bookmark from all its folders?") {
+                return;
+            }
             let result = if let Some(list) = list {
                 b.profile.db.remove(list, Some(&value))
             } else {
@@ -168,9 +182,22 @@ pub(super) fn render(b: &Rc<Browser>, page: &gtk::Box, route: &str) {
     page.add(&header);
     let pane = column(page);
     let tools = gtk::Box::new(Horizontal, 8);
-    tools.pack_start(&ui::label(&b.profile.display(), "heading"), true, true, 0);
+    let profile = ui::label(&b.profile.display(), "heading");
+    profile.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    tools.pack_start(&profile, true, true, 0);
     if list == Some(List::Bookmarks) {
         if !b.profile.private() {
+            let add = Button::with_label("Add bookmark");
+            add.style_context().add_class("primary");
+            add.connect_clicked(clone!(@weak b => move |_| {
+                if edit_bookmark(&b,None){b.act("reload");}
+            }));
+            tools.add(&add);
+            let export = Button::with_label("Export");
+            ui::accessible_name(&export, "Export bookmarks");
+            export.style_context().add_class("action");
+            export.connect_clicked(clone!(@weak b => move |_| bookmarks::export(&b)));
+            tools.add(&export);
             let import = Button::with_label("Import bookmarks");
             import.style_context().add_class("action");
             import.connect_clicked(clone!(@weak b => move |_| b.act("import")));

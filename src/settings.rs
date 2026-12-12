@@ -1,6 +1,8 @@
 //! Native browser pages. Routes are handled by the window, never by scripts
 //! inside a web document.
 mod addons;
+mod bookmarks;
+pub(crate) use bookmarks::edit as edit_bookmark;
 mod library;
 mod migration;
 mod options;
