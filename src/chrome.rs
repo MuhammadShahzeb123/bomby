@@ -27,16 +27,40 @@ pub struct Source {
     pub browser: &'static str,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryActivity {
+    Idle,
+    BrowserOpen,
+    PendingWrite,
+}
+
 impl Source {
     /// Chromium on Linux may hold back writes even while the SQLite file
     /// remains readable. The process marker can also be stale. Use its
     /// presence as a hint only, without reading or following the link.
-    pub fn saving_history(&self) -> bool {
-        files::regular(&self.dir.join("History"))
-            && self
-                .dir
-                .parent()
-                .is_some_and(|p| p.join("SingletonLock").is_symlink())
+    pub fn history_activity(&self) -> HistoryActivity {
+        if !files::regular(&self.dir.join("History")) {
+            return HistoryActivity::Idle;
+        }
+        if self
+            .dir
+            .parent()
+            .is_some_and(|p| p.join("SingletonLock").is_symlink())
+        {
+            return HistoryActivity::BrowserOpen;
+        }
+        // Chrome on Linux removes SingletonLock before tearing down the
+        // history backend. A reader can still see the previous snapshot
+        // until SQLite truncates or unlinks the transaction journal.
+        if self
+            .dir
+            .join("History-journal")
+            .symlink_metadata()
+            .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+        {
+            return HistoryActivity::PendingWrite;
+        }
+        HistoryActivity::Idle
     }
 
     pub fn folder(&self) -> &str {
@@ -565,7 +589,7 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
         }
     }
     if options.history && dir.join("History").exists() {
-        let pending = source.saving_history();
+        let pending = source.history_activity() != HistoryActivity::Idle;
         match section(&db, || visits::import(&db, &dir.join("History"))) {
             Ok(n) => {
                 report.history = n;
@@ -912,9 +936,9 @@ mod tests {
     fn open_browser_hint_is_advisory_and_does_not_follow_links() {
         let (tmp, src, root) = fixture();
         let marker = src.dir.parent().unwrap().join("SingletonLock");
-        assert!(!src.saving_history());
+        assert_eq!(src.history_activity(), HistoryActivity::Idle);
         symlink("synthetic-browser-123", &marker).unwrap();
-        assert!(src.saving_history());
+        assert_eq!(src.history_activity(), HistoryActivity::BrowserOpen);
         let saved = migrate(&root, &src, Options::default()).unwrap();
         assert_eq!(saved.history, 2);
         assert!(saved
@@ -939,7 +963,30 @@ mod tests {
             .iter()
             .any(|issue| issue.contains("saved history")));
         fs::remove_file(src.dir.join("History")).unwrap();
-        assert!(!src.saving_history());
+        assert_eq!(src.history_activity(), HistoryActivity::Idle);
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn a_final_write_can_outlive_the_chrome_process_marker() {
+        let (tmp, src, _) = fixture();
+        let marker = src.dir.parent().unwrap().join("SingletonLock");
+        symlink("fixture-456", &marker).unwrap();
+        let db = Connection::open(src.dir.join("History")).unwrap();
+        db.execute_batch(
+            "PRAGMA journal_mode=TRUNCATE; BEGIN; UPDATE urls SET title='Last visit';",
+        )
+        .unwrap();
+        assert_eq!(src.history_activity(), HistoryActivity::BrowserOpen);
+        fs::remove_file(marker).unwrap();
+        assert_eq!(src.history_activity(), HistoryActivity::PendingWrite);
+        db.execute_batch("COMMIT").unwrap();
+        assert_eq!(src.history_activity(), HistoryActivity::Idle);
+        drop(db);
+        let journal = src.dir.join("History-journal");
+        fs::remove_file(&journal).unwrap();
+        symlink(src.dir.join("History"), &journal).unwrap();
+        assert_eq!(src.history_activity(), HistoryActivity::Idle);
         fs::remove_dir_all(tmp).unwrap();
     }
 

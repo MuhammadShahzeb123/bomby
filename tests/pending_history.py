@@ -14,10 +14,14 @@ PROFILE = "Chrome-Default"
 AUTO = "Check when this profile opens"
 
 
+def record(db, number):
+    db.execute("INSERT INTO urls VALUES(?,?,?)",
+               (f"https://visits.example/{number}", f"Page {number}", 13340569000000000+number))
+
+
 def visit(number):
     with sqlite3.connect(SOURCE / "History") as db:
-        db.execute("INSERT INTO urls VALUES(?,?,?)",
-                   (f"https://visits.example/{number}", f"Page {number}", 13340569000000000+number))
+        record(db, number)
     return gui.checksums()
 
 
@@ -69,8 +73,16 @@ def run():
     gui.click("History", "check box")
     gui.click("Import all profiles")
     pending()
-    before = visit(2)
-    LOCK.unlink()
+    # Chrome's process marker can disappear before its final SQLite commit.
+    # A reader here could successfully open the previous snapshot and lose
+    # the last visit without receiving any SQLite error.
+    with sqlite3.connect(SOURCE / "History") as db:
+        record(db, 2)
+        assert (SOURCE / "History-journal").stat().st_size > 0
+        LOCK.unlink()
+        time.sleep(1.4)
+        assert count() == 0, "Import raced the last Chrome commit"
+    before = gui.checksums()
     gui.wait(lambda: count() == 2, "resume without clicking Import again")
     close(before)
     print("PASS cancelled cleanly, skipped waiting without history and resumed on close.")
@@ -95,18 +107,23 @@ def run():
     assert count() == 2
     gui.click("Refresh now")
     pending()
-    LOCK.unlink()
-    gui.wait(lambda: count() == 3, "manual refresh resumed after close")
+    with sqlite3.connect(SOURCE / "History") as db:
+        record(db, 4)
+        LOCK.unlink()
+        time.sleep(1.4)
+        assert count() == 2, "Refresh raced the last Chrome commit"
+    before = gui.checksums()
+    gui.wait(lambda: count() == 4, "manual refresh resumed after close")
     close(before)
     print("PASS saved-data override, startup opt-out during a wait and manual refresh.")
 
     LOCK.symlink_to("stale-marker")
-    before = visit(4)
+    before = visit(5)
     launch(PROFILE)
     start = time.monotonic()
     gui.click("Refresh now")
     pending()
-    gui.wait(lambda: count() == 4, "one-minute timeout", seconds=90)
+    gui.wait(lambda: count() == 5, "one-minute timeout", seconds=90)
     elapsed = time.monotonic() - start
     assert elapsed >= 60 and LOCK.is_symlink()
     close(before)

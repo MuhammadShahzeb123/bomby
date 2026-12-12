@@ -184,7 +184,7 @@ impl Batch {
             "The original profile was not found. Choose its folder in Import browser data.",
         )?;
         let file = source.dir.join("History");
-        let may_have_pending_visits = source.saving_history();
+        let may_have_pending_visits = source.history_activity() != super::HistoryActivity::Idle;
         let previous = db.get(LINK, "");
         let mut cursor: Checkpoint = serde_json::from_str(&previous)?;
         let mut visits = Vec::new();

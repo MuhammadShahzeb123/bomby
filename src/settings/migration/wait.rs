@@ -2,6 +2,7 @@
 //! Wait outside any database transaction. A stale marker must never be
 //! required to disappear before a user can import available data.
 use super::*;
+use crate::chrome::HistoryActivity;
 use std::time::{Duration, Instant};
 
 #[derive(Default, Eq, PartialEq, Copy, Clone)]
@@ -79,6 +80,7 @@ impl Pending {
     ) -> bool {
         self.choice.set(Choice::Wait);
         let start = Instant::now();
+        let mut closing = None;
         let proceed = loop {
             if !b.window.is_visible() || !allowed() || self.choice.get() == Choice::Cancel {
                 break false;
@@ -88,26 +90,44 @@ impl Pending {
             }
             // Only check the selected profile roots. Keep file operations
             // off the GTK thread, including on user-selected network mounts.
-            let Ok(active) = gio::spawn_blocking(move || {
-                sources.retain(Source::saving_history);
-                sources
+            let Ok((checked, mut names, writing)) = gio::spawn_blocking(move || {
+                let mut names = Vec::new();
+                let mut writing = false;
+                for source in &sources {
+                    match source.history_activity() {
+                        HistoryActivity::BrowserOpen => names.push(source.browser),
+                        HistoryActivity::PendingWrite => writing = true,
+                        HistoryActivity::Idle => (),
+                    }
+                }
+                (sources, names, writing)
             })
             .await
             else {
                 break false;
             };
-            sources = active;
-            if sources.is_empty() {
-                break true;
+            sources = checked;
+            if names.is_empty() {
+                // Check once more after observing a browser exit. A nonempty
+                // journal is only a hint, since some SQLite modes retain a
+                // journal after committing. Never wait indefinitely for it.
+                if !writing && (closing.is_some() || self.hint.borrow().is_none()) {
+                    break true;
+                }
+                if closing.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(3) {
+                    break true;
+                }
+                glib::timeout_future(Duration::from_millis(200)).await;
+                continue;
             }
-            if self.hint.borrow().is_none() {
-                let mut names: Vec<_> = sources.iter().map(|s| s.browser).collect();
-                names.sort_unstable();
-                names.dedup();
-                let name = names.join(" and ");
-                let message = format!(
-                    "Close {name} to include recent visits. After a minute, Bomby uses saved data."
-                );
+            closing = None;
+            names.sort_unstable();
+            names.dedup();
+            let name = names.join(" and ");
+            let message = format!(
+                "Close {name} to include recent visits. After a minute, Bomby uses saved data."
+            );
+            if self.hint.borrow().as_ref() != Some(&message) {
                 self.update(Some(message));
                 if !self
                     .panels
