@@ -19,7 +19,7 @@ with sqlite3.connect(profile / "browser.sqlite") as db:
     db.executemany("INSERT INTO prefs VALUES (?,?)",
                    [("theme", "dark"), ("start_design", "glass"), ("gpu", "0")])
 PY
-xvfb-run -a -s '-screen 0 1280x850x24 -noreset' dbus-run-session -- bash -eu -c '
+xvfb-run -a -s '-screen 0 1280x850x24 -noreset -r' dbus-run-session -- bash -eu -c '
 xfwm4 --compositor=off > "$HOME/wm" 2>&1 &
 wm=$!
 # Wait for the window manager to publish its desktop before activating a window.

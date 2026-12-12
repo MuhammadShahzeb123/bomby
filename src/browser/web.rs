@@ -103,6 +103,10 @@ impl Browser {
             }),
         );
         tab.content.replace(Some(web.clone()));
+        web.connect_event(clone!(@weak self as b, @weak tab => @default-return glib::Propagation::Proceed, move |_, event| {
+            tab.activity.observe(&b, event);
+            glib::Propagation::Proceed
+        }));
         navigation::Trail::watch(tab, &web);
         tab.body.pack_start(&web, true, true, 0);
         web.connect_title_notify(clone!(@weak self as b, @weak tab => move |w| {
@@ -179,6 +183,7 @@ impl Browser {
             let elapsed=metrics.record(event);
             tab.metrics.set(metrics);
             if event == LoadEvent::Started {
+                tab.activity.restart();
                 tab.failed.set(false);
                 tab.set_title("Loading…");
             }
@@ -228,7 +233,7 @@ impl Browser {
             b.fail(&tab, w, &tab.url(), Problem::WebProcess);
         }));
         web.connect_decide_policy(
-            clone!(@weak self as b => @default-return false, move |_, decision, _| {
+            clone!(@weak self as b, @weak tab => @default-return false, move |_, decision, _| {
                 if let Some(response) = decision.downcast_ref::<ResponsePolicyDecision>() {
                     if !response.is_mime_type_supported() {
                         if response.is_main_frame_main_resource() {
@@ -243,6 +248,9 @@ impl Browser {
                     .downcast_ref::<NavigationPolicyDecision>()
                     .and_then(|d| d.navigation_action())
                 {
+                    if nav.request().and_then(|r| r.http_method()).is_some_and(|m| m != "GET") {
+                        tab.activity.protect();
+                    }
                     if nav.navigation_type() == NavigationType::LinkClicked && nav.is_user_gesture()
                     {
                         let mods = gtk::gdk::ModifierType::from_bits_truncate(nav.modifiers());

@@ -12,7 +12,7 @@ pub struct Launch {
     pub selected: usize,
 }
 
-fn address(raw: &str) -> Option<String> {
+pub(crate) fn address(raw: &str) -> Option<String> {
     let url = chrome::importable(raw)?;
     (!crate::data::google_challenge(url.as_str())).then(|| url.into())
 }

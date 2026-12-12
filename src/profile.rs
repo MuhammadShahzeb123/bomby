@@ -88,17 +88,18 @@ impl Profile {
                             .as_ref(),
                     )
                     .build();
-                let ctx = WebContext::with_website_data_manager(&data);
-                ctx.set_favicon_database_directory(Some(&dir.join("icons").to_string_lossy()));
-                ctx.cookie_manager().unwrap().set_persistent_storage(
-                    &dir.join("cookies.sqlite").to_string_lossy(),
-                    CookiePersistentStorage::Sqlite,
-                );
-                ctx
+                WebContext::with_website_data_manager(&data)
             } else {
                 WebContext::new_ephemeral()
             };
             context.set_sandbox_enabled(true);
+            if let Some(dir) = &self.dir {
+                context.set_favicon_database_directory(Some(&dir.join("icons").to_string_lossy()));
+                context.cookie_manager().unwrap().set_persistent_storage(
+                    &dir.join("cookies.sqlite").to_string_lossy(),
+                    CookiePersistentStorage::Sqlite,
+                );
+            }
             context.connect_download_started(
                 glib::clone!(@weak self as profile => move |_, d| crate::downloads::started(&profile, d)),
             );
@@ -220,7 +221,24 @@ impl Profile {
 /// Prefer software rendering on virtual desktops without an accessible GPU.
 /// An explicit choice in System always overrides detection.
 pub fn graphics_available() -> bool {
-    use std::{fs, path::Path, sync::OnceLock};
+    use std::{
+        ffi::CString,
+        fs,
+        os::unix::{ffi::OsStrExt, fs::FileTypeExt},
+        path::Path,
+        sync::OnceLock,
+    };
+    fn usable(path: &Path) -> bool {
+        if !fs::metadata(path).is_ok_and(|m| m.file_type().is_char_device()) {
+            return false;
+        }
+        let Ok(device) = CString::new(path.as_os_str().as_bytes()) else {
+            return false;
+        };
+        // This is a rendering hint. Let the driver check actual permissions
+        // when WebKit opens the device, without initializing it on startup.
+        unsafe { libc::access(device.as_ptr(), libc::R_OK | libc::W_OK) == 0 }
+    }
     static AVAILABLE: OnceLock<bool> = OnceLock::new();
     *AVAILABLE.get_or_init(|| {
         if std::env::var("LIBGL_ALWAYS_SOFTWARE")
@@ -230,14 +248,14 @@ pub fn graphics_available() -> bool {
         }
         if ["/dev/dxg", "/dev/nvidia0"]
             .iter()
-            .any(|path| Path::new(path).exists())
+            .any(|path| usable(Path::new(path)))
         {
             return true;
         }
         fs::read_dir("/dev/dri").is_ok_and(|entries| {
-            entries
-                .flatten()
-                .any(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+            entries.flatten().any(|e| {
+                e.file_name().to_string_lossy().starts_with("renderD") && usable(&e.path())
+            })
         })
     })
 }

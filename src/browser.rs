@@ -2,6 +2,7 @@ mod actions;
 mod addons;
 mod failure;
 mod location;
+mod memory;
 mod navigation;
 mod permissions;
 mod reading;
@@ -51,6 +52,7 @@ pub struct Browser {
     site_fullscreen: Cell<bool>,
     pub timing: bool,
     saved: Cell<bool>,
+    unload_timer: Cell<Option<glib::SourceId>>,
 }
 
 impl Browser {
@@ -130,6 +132,7 @@ impl Browser {
             site_fullscreen: Cell::new(false),
             timing: timing.is_some(),
             saved: Cell::new(false),
+            unload_timer: Default::default(),
         });
         WINDOWS.with(|all| all.borrow_mut().push(Rc::downgrade(&b)));
         b.window.connect_window_state_event(
@@ -170,6 +173,9 @@ impl Browser {
         );
         b.window.connect_destroy(move |_| {
             if let Some(b) = hold.borrow_mut().take() {
+                if let Some(timer) = b.unload_timer.take() {
+                    timer.remove();
+                }
                 b.save_session();
                 WINDOWS.with(|all| {
                     all.borrow_mut()
@@ -344,6 +350,9 @@ impl Browser {
     }
     fn preferences(self: &Rc<Self>, key: Option<&str>) {
         let db = &self.profile.db;
+        if matches!(key, None | Some("unload_after" | "reset")) {
+            self.configure_unloading();
+        }
         if matches!(
             key,
             None | Some("extension_pins" | "extension_button" | "reset")

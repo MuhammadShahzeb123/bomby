@@ -180,8 +180,12 @@ impl Browser {
             "vault" | "contact" if self.current().is_none() => {
                 self.show_page("bomby://settings/autofill")
             }
-            "vault" => vault::open(self, false),
-            "contact" => vault::open(self, true),
+            "vault" | "contact" => {
+                if let Some(tab) = self.active() {
+                    tab.activity.protect();
+                }
+                vault::open(self, name == "contact");
+            }
             "google" => self.new_tab(Some("https://accounts.google.com/")),
             "search-help" => {
                 self.new_tab(Some("https://support.google.com/websearch/answer/86640"))
@@ -243,6 +247,9 @@ impl Browser {
                         webkit2gtk::PrintOperation::new(&web).run_dialog(Some(&self.window));
                     }
                     "inspect" => {
+                        if let Some(tab) = self.active() {
+                            tab.activity.protect();
+                        }
                         if let Some(inspector) = web.inspector() {
                             inspector.show();
                         }

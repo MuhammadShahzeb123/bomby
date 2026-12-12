@@ -9,6 +9,7 @@ pub(crate) use migration::prefer_profile;
 mod options;
 mod permissions;
 mod shortcuts;
+mod system;
 pub(crate) use shortcuts::add as add_shortcut;
 mod sites;
 
@@ -49,7 +50,7 @@ const SECTIONS:&[Section]=&[
     section("privacy","Privacy and security","shield","Clear browsing data, cookies, site permissions, JavaScript, images, full screen, tracking prevention and history"),
     section("permissions","Site permissions","shield","Ask or block location, camera, microphone, notifications and embedded sign-ins"),
     section("sites","Site data","site","View, search and delete cookies, local storage, cache and service workers by website"),
-    section("performance","Performance","gauge","Memory saver, unload background tabs, preloading, page cache and smooth scrolling"),
+    section("performance","Performance","gauge","Memory saver, automatic tab unloading, background tabs, preloading, page cache and smooth scrolling"),
     section("appearance","Appearance","paint","Color theme, light and dark mode, Liquid Glass, new tab, shortcuts, toolbar, home button, reading list and bookmarks bar"),
     section("shortcuts","New tab shortcuts","home","Add, edit and reorder custom website links on new tabs"),
     section("search","Search engine","search","Default search provider, Google, DuckDuckGo, Bing, Brave, address suggestions and CAPTCHA help"),
@@ -58,7 +59,7 @@ const SECTIONS:&[Section]=&[
     section("languages","Languages","globe","Preferred website language and spell checking"),
     section("downloads","Downloads","download","Download folder, location and prompts"),
     section("accessibility","Accessibility","access","Default zoom, site zoom levels, font size and text-only zoom"),
-    section("system","System","system","Graphics acceleration, hardware, GPU, WebGL and system proxy"),
+    section("system","System","system","Graphics acceleration, hardware, GPU, WebGL, system proxy, browser diagnostics, troubleshooting and page timing"),
     section("reset","Reset settings","reload","Restore original defaults"),
     section("extensions","Extensions","extensions","Load unpacked, import from Chrome, review access, enable or remove extensions"),
     section("about","About Bomby","info","Version, WebKitGTK, updates and project information"),
@@ -271,6 +272,8 @@ fn settings_search_ranks_titles_before_descriptions() {
     assert_eq!(matching("cookies")[0].key, "privacy");
     assert_eq!(matching("import")[0].key, "import");
     assert_eq!(matching("microphone")[0].key, "permissions");
+    assert_eq!(matching("diagnostics")[0].key, "system");
+    assert_eq!(matching("unload background tabs")[0].key, "performance");
 }
 fn fill(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
     if let Some(section) = SECTIONS.iter().find(|s| s.key == key) {

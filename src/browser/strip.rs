@@ -87,6 +87,7 @@ pub(super) struct Tab {
     pub trail: navigation::Trail,
     pub challenge_dismissed: Cell<bool>,
     pub pinned: Cell<bool>,
+    pub activity: memory::Activity,
     drag: gtk::GestureDrag,
 }
 
@@ -146,6 +147,7 @@ impl Tab {
             trail: Default::default(),
             challenge_dismissed: Cell::new(false),
             pinned: Cell::new(false),
+            activity: Default::default(),
         })
     }
 
@@ -200,6 +202,7 @@ impl Tab {
         self.web().and_then(|w| w.uri()).unwrap_or_default().into()
     }
     pub fn reset(&self) {
+        self.activity.reset();
         self.pending.take();
         ui::class(&self.tag, "unloaded", false);
         self.retry.take();
@@ -365,6 +368,7 @@ impl Browser {
         tab
     }
     pub(super) fn activate(self: &Rc<Self>, tab: &Rc<Tab>) {
+        tab.activity.restart();
         self.dismiss_reading_drawer();
         if self.fullscreen.get() && !self.is_active(tab) {
             self.exit_fullscreen();
@@ -439,7 +443,7 @@ impl Browser {
         }
         self.fit_tabs();
     }
-    fn can_unload(&self, tab: &Tab) -> bool {
+    pub(super) fn can_unload(&self, tab: &Tab) -> bool {
         use webkit2gtk::MediaCaptureState;
         !self.is_active(tab)
             && !tab.pinned.get()
@@ -458,8 +462,21 @@ impl Browser {
         self.unload(None);
     }
 
-    // Only unload on an explicit request. A quiet background site can still
-    // have an unsaved draft, so a timer or cache preference cannot decide.
+    pub(super) fn release_web_view(&self, tab: &Tab) -> bool {
+        let Some(web) = tab.web() else {
+            return false;
+        };
+        let pending = navigation::Pending::unload(tab.url(), &web);
+        tab.reset();
+        tab.pending.replace(Some(pending));
+        ui::class(&tab.tag, "unloaded", true);
+        tab.select
+            .set_tooltip_text(Some(&format!("{} · Unloaded", tab.label.text())));
+        true
+    }
+
+    // The manual action can include pages with user input. Show their names
+    // first and recheck all of them after the modal confirmation.
     fn unload(&self, only: Option<&Rc<Tab>>) {
         let targets: Vec<_> = self
             .tabs
@@ -511,13 +528,7 @@ impl Browser {
             if self.index(&tab).is_none() || !self.can_unload(&tab) || tab.url() != url {
                 continue;
             }
-            if let Some(web) = tab.web() {
-                let pending = navigation::Pending::unload(url, &web);
-                tab.reset();
-                tab.pending.replace(Some(pending));
-                ui::class(&tab.tag, "unloaded", true);
-                tab.select
-                    .set_tooltip_text(Some(&format!("{} · Unloaded", tab.label.text())));
+            if self.release_web_view(&tab) {
                 removed += 1;
             }
         }
@@ -573,6 +584,7 @@ impl Browser {
                     b.activate(&other);
                 }
                 "pin" => {
+                    tab.activity.restart();
                     tab.pinned.set(!tab.pinned.get());
                     b.move_to(&tab, 0);
                 }

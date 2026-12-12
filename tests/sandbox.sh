@@ -24,7 +24,7 @@ with sqlite3.connect(profile / "browser.sqlite") as db:
     db.execute("CREATE TABLE prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     db.executemany("INSERT INTO prefs VALUES (?,?)", [("preload", "1"), ("start_design", "glass")])
 PY
-xvfb-run -a -s '-screen 0 1280x900x24 -noreset' dbus-run-session -- bash -eu -c '
+xvfb-run -a -s '-screen 0 1280x900x24 -noreset -r' dbus-run-session -- bash -eu -c '
 "$HOME/bomby" --timing http://127.0.0.1:1/ bomby://newtab bomby://settings/sites 2>"$HOME/log" &
 pid=$!
 trap "kill $pid 2>/dev/null || true" EXIT

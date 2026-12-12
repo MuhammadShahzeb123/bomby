@@ -727,6 +727,28 @@ def unloading():
     print("Explicit tab unloading preserved back/forward history and reloaded on selection.")
 
 
+def diagnostics():
+    # The clipboard belongs to the disposable Xvfb desktop.
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk, Gdk
+    subprocess.run([sys.argv[1], "--profile", "DiagnosticFixture", "bomby://settings/system"],
+                   check=True, timeout=15)
+    page("Settings")
+    click("View details")
+    window("Browser diagnostics")
+    element("Acceleration policy", "label")
+    click("Copy details")
+    page("Settings")
+    clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    text = wait(clip.wait_for_text, "diagnostics clipboard")
+    assert "WebKitGTK 2." in text and "GTK 3." in text and "JavaScript" in text
+    for private in [str(HOME), "DiagnosticFixture", "http:", "https:", "bomby://", "Fixture reader"]:
+        assert private not in text, private
+    key("ctrl+shift+w")
+    page("History")
+    print("Copied browser diagnostics without paths, URLs, profile or extension names.")
+
+
 def sites():
     other = server_url.replace("127.0.0.1", "localhost")
     subprocess.run([sys.argv[1], "--profile", "Sites", server_url + "/store"],
@@ -973,6 +995,7 @@ if __name__ == "__main__":
         archive()
         interaction()
         unloading()
+        diagnostics()
         sites()
         failures()
         shortcuts()

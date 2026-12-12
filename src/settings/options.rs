@@ -450,7 +450,7 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
         "performance" => {
             let area = group(pane);
             toggle(b,&area,"compact","Memory saver","Keep fewer resources in memory and reload pages when navigating back. HTTP caching stays on.",false);
-            toggle(b,&area,"lazy_tabs","Load background tabs when selected","Restoring a window loads the first site right away. Other tabs wait until you open them.",true);
+            toggle(b,&area,"lazy_tabs","Load background tabs when selected","Restoring a window loads the selected site right away. Other tabs wait until you open them.",true);
             toggle(
                 b,
                 &area,
@@ -474,6 +474,25 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
                 "System",
             );
             sys.connect_clicked(clone!(@weak b => move |_| b.show_page("bomby://settings/system")));
+            if !b.profile.private() {
+                heading(pane, "Automatic tab unloading");
+                let area = group(pane);
+                choice(
+                    b,
+                    &area,
+                    "unload_after",
+                    "Unload untouched background tabs",
+                    "off",
+                    &[
+                        ("off", "Off"),
+                        ("5", "After 5 minutes"),
+                        ("15", "After 15 minutes"),
+                        ("30", "After 30 minutes"),
+                        ("60", "After 1 hour"),
+                    ],
+                );
+                pane.add(&ui::wrap("Tabs reload when selected and can lose unsaved changes. Bomby skips pinned tabs, pages you clicked or typed in, and pages loading, playing audio or capturing media.", "muted"));
+            }
         }
         "search" => {
             let area = group(pane);
@@ -578,29 +597,10 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
             );
         }
         "downloads" => downloads(b, pane),
-        "system" => {
-            let area = group(pane);
-            toggle(
-                b,
-                &area,
-                "gpu",
-                "Use graphics acceleration when available",
-                "WebKit uses the graphics hardware supported by your system.",
-                crate::profile::graphics_available(),
-            );
-            toggle(
-                b,
-                &area,
-                "webgl",
-                "Allow WebGL",
-                "Enable 3D content on websites.",
-                true,
-            );
-            area.add(&message("Bomby uses your Linux desktop’s network and proxy configuration. It does not route searches through a separate proxy."));
-        }
+        "system" => system::render(b, pane),
         "autofill" => {
             let area = group(pane);
-            area.add(&message("On a secure HTTPS page, use the browser menu to open Password manager or Contact autofill. Save one login per site and a shared contact card in the desktop keyring. Fill saved shares the selected details with the open site."));
+            area.add(&message("On a secure HTTPS page, use the browser menu to open Password manager or Contact autofill. Save one login per site and a shared contact card in the desktop keyring. Choose “Fill saved” to share the selected details with the open site."));
             let passwords = button(
                 &area,
                 "Google Password Manager",
@@ -620,7 +620,10 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
             let release = button(
                 &area,
                 &format!("Bomby {}", env!("CARGO_PKG_VERSION")),
-                "Rust desktop browser for Linux. Pages run in WebKitGTK with JavaScriptCore.",
+                &format!(
+                    "Rust desktop browser for Linux. Pages run in {} with JavaScriptCore.",
+                    system::webkit_version()
+                ),
                 "Check releases",
             );
             release.connect_clicked(clone!(@weak b => move|_|b.new_tab(Some("https://github.com/MuhammadShahzeb123/bomby/releases"))));
