@@ -40,6 +40,7 @@ pub struct Browser {
     pub notice: Label,
     closed: RefCell<Vec<String>>,
     fullscreen: Cell<bool>,
+    site_fullscreen: Cell<bool>,
     pub timing: bool,
     saved: Cell<bool>,
 }
@@ -91,9 +92,11 @@ impl Browser {
         overlay.add(&stack);
         overlay.add_overlay(&notice);
         overlay.set_overlay_pass_through(&notice, true);
-        layout.pack_start(&location.bar, false, false, 0);
-        layout.pack_start(&location.bookmarks, false, false, 0);
-        layout.pack_start(&location.challenge, false, false, 0);
+        let toolbar = gtk::Box::new(Vertical, 0);
+        toolbar.add(&location.bar);
+        toolbar.add(&location.bookmarks);
+        toolbar.add(&location.challenge);
+        layout.pack_start(&toolbar, false, false, 0);
         layout.pack_start(&overlay, true, true, 0);
         window.add(&layout);
         let b = Rc::new(Self {
@@ -106,10 +109,33 @@ impl Browser {
             tabs: Default::default(),
             closed: Default::default(),
             fullscreen: Cell::new(false),
+            site_fullscreen: Cell::new(false),
             timing: timing.is_some(),
             saved: Cell::new(false),
         });
         WINDOWS.with(|all| all.borrow_mut().push(Rc::downgrade(&b)));
+        b.window.connect_window_state_event(
+            clone!(@weak b => @default-return glib::Propagation::Proceed, move |_, event| {
+                let full = gtk::gdk::WindowState::FULLSCREEN;
+                if event.changed_mask().contains(full) {
+                    let active = event.new_window_state().contains(full);
+                    b.fullscreen.set(active);
+                    toolbar.set_visible(!active);
+                    if active {
+                        let origin = b.current().and_then(|web| web.uri())
+                            .and_then(|uri| data::web_url(&uri))
+                            .map(|url| url.origin().ascii_serialization())
+                            .unwrap_or_else(|| "Bomby".into());
+                        b.notify(&format!("{origin}   ·   Press Esc or F11 to exit full screen"));
+                    } else {
+                        b.site_fullscreen.set(false);
+                        b.notice.hide();
+                        b.reveal_tab();
+                    }
+                }
+                glib::Propagation::Proceed
+            }),
+        );
         let hold = RefCell::new(Some(b.clone()));
         b.window.connect_delete_event(
             clone!(@weak b => @default-return glib::Propagation::Proceed, move|_,_|{
@@ -183,6 +209,21 @@ impl Browser {
             let _ = self.profile.db.set("session", &value);
         }
     }
+
+    fn exit_fullscreen(&self) {
+        if self.site_fullscreen.replace(false) {
+            if let Some(web) = self.current() {
+                web.evaluate_javascript(
+                    "if (document.fullscreenElement) document.exitFullscreen()",
+                    Some("bomby.fullscreen"),
+                    None,
+                    gio::Cancellable::NONE,
+                    |_| {},
+                );
+            }
+        }
+        self.window.unfullscreen();
+    }
     pub(crate) fn style_popup(&self, widget: &impl IsA<gtk::Widget>) {
         ui::class(widget, "bomby", true);
         ui::class(widget, "popup", true);
@@ -228,6 +269,7 @@ impl Browser {
                 | "webgl"
                 | "compact"
                 | "gesture"
+                | "allow_fullscreen"
                 | "smooth"
                 | "third"
                 | "itp"

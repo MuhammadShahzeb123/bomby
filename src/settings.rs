@@ -39,7 +39,7 @@ const SECTIONS:&[Section]=&[
     section("profiles","Your profiles","user","Change your name, add a profile or open Google Accounts"),
     section("import","Import browser data","download","Chrome and Chromium profiles, bookmarks, history, settings, extensions and Google Takeout"),
     section("autofill","Autofill and passwords","key","Password manager, contact details, passkeys and desktop keyring"),
-    section("privacy","Privacy and security","shield","Clear browsing data, cookies, site permissions, JavaScript, images, tracking prevention and history"),
+    section("privacy","Privacy and security","shield","Clear browsing data, cookies, site permissions, JavaScript, images, full screen, tracking prevention and history"),
     section("performance","Performance","gauge","Memory saver, background tabs, preloading, page cache and smooth scrolling"),
     section("appearance","Appearance","paint","Color theme, light and dark mode, Liquid Glass, new tab, shortcuts, toolbar, home button and bookmarks bar"),
     section("search","Search engine","search","Default search provider, Google, DuckDuckGo, Bing, Brave, address suggestions and CAPTCHA help"),

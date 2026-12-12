@@ -260,7 +260,7 @@ impl Browser {
         }
         self.reveal_tab();
     }
-    fn reveal_tab(self: &Rc<Self>) {
+    pub(super) fn reveal_tab(self: &Rc<Self>) {
         glib::idle_add_local_once(clone!(@weak self as b=>move||{
             if let Some(t)=b.active(){
                 let a=t.tag.allocation();
@@ -337,6 +337,9 @@ impl Browser {
         tab
     }
     pub(super) fn activate(self: &Rc<Self>, tab: &Rc<Tab>) {
+        if self.fullscreen.get() && !self.is_active(tab) {
+            self.exit_fullscreen();
+        }
         self.stack.set_visible_child(&tab.body);
         for t in self.tabs.borrow().iter() {
             ui::class(&t.tag, "active", t.body == tab.body);
@@ -374,6 +377,14 @@ impl Browser {
             return;
         };
         let was_active = self.is_active(tab);
+        if self.tabs.borrow().len() == 1 {
+            // Destroying the last tab also closes its window. Preserve the
+            // URL while it is still available to the startup session.
+            self.save_session();
+        }
+        if was_active && self.fullscreen.get() {
+            self.exit_fullscreen();
+        }
         let url = tab.url();
         if !url.is_empty() {
             let mut closed = self.closed.borrow_mut();

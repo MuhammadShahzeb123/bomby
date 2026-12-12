@@ -260,6 +260,14 @@ fn privacy(b: &Rc<Browser>, pane: &gtk::Box) {
     toggle(
         b,
         &area,
+        "allow_fullscreen",
+        "Allow sites to enter full screen",
+        "Press Esc or F11 to exit full screen.",
+        true,
+    );
+    toggle(
+        b,
+        &area,
         "gesture",
         "Require a click to play media",
         "",

@@ -89,6 +89,11 @@ impl Browser {
         let Some(app) = self.window.application() else {
             return;
         };
+        if self.fullscreen.get()
+            && matches!(name, "focus" | "menu" | "profiles" | "tab-search" | "home")
+        {
+            self.exit_fullscreen();
+        }
         match name {
             "new" => self.new_tab(None),
             "window" => Self::open(&app, self.profile.clone(), vec![], None),
@@ -125,13 +130,8 @@ impl Browser {
                 self.location.address.grab_focus();
                 self.location.address.select_region(0, -1);
             }
-            "fullscreen" => {
-                if self.fullscreen.replace(!self.fullscreen.get()) {
-                    self.window.unfullscreen();
-                } else {
-                    self.window.fullscreen();
-                }
-            }
+            "fullscreen" | "stop" if self.fullscreen.get() => self.exit_fullscreen(),
+            "fullscreen" => self.window.fullscreen(),
             "back" | "forward" => self.travel(name == "forward"),
             "home" => {
                 let url = self.profile.db.get("homepage", "");

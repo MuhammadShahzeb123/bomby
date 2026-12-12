@@ -44,6 +44,48 @@ impl Browser {
         }
         .build();
         web.set_zoom_level(self.profile.zoom());
+        web.connect_enter_fullscreen(
+            clone!(@weak self as b, @weak tab => @default-return true, move |w| {
+                if !b.is_active(&tab) || tab.web().as_ref() != Some(w) || !b.window.is_active() {
+                    return true;
+                }
+                b.site_fullscreen.set(true);
+                false
+            }),
+        );
+        web.connect_leave_fullscreen(
+            clone!(@weak self as b, @weak tab => @default-return false, move |_| {
+                if b.is_active(&tab) {
+                    b.site_fullscreen.set(false);
+                }
+                false
+            }),
+        );
+        let accumulated = Cell::new(0.0);
+        web.connect_scroll_event(clone!(@weak self as b, @weak tab => @default-return glib::Propagation::Proceed, move |_, event| {
+            use gtk::gdk::{ModifierType, ScrollDirection};
+            if !event.state().contains(ModifierType::CONTROL_MASK) || !b.is_active(&tab) {
+                accumulated.set(0.0);
+                return glib::Propagation::Proceed;
+            }
+            let step = match event.direction() {
+                ScrollDirection::Up => -1.0,
+                ScrollDirection::Down => 1.0,
+                ScrollDirection::Smooth if event.is_stop() => {
+                    accumulated.set(0.0);
+                    return glib::Propagation::Stop;
+                }
+                ScrollDirection::Smooth => event.delta().1 + accumulated.get(),
+                _ => return glib::Propagation::Proceed,
+            };
+            if step.abs() >= 1.0 {
+                accumulated.set(0.0);
+                b.act(if step > 0.0 { "zoom-out" } else { "zoom-in" });
+            } else {
+                accumulated.set(step);
+            }
+            glib::Propagation::Stop
+        }));
         tab.content.replace(Some(web.clone()));
         navigation::Trail::watch(tab, &web);
         tab.body.pack_start(&web, true, true, 0);

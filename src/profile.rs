@@ -106,6 +106,7 @@ impl Profile {
         // lower-memory option must reuse cacheable HTTP resources.
         let compact = db.flag("compact", false);
         s.set_enable_javascript(db.flag("js", true));
+        s.set_enable_fullscreen(db.flag("allow_fullscreen", true));
         s.set_auto_load_images(db.flag("images", true));
         s.set_enable_webgl(db.flag("webgl", true));
         s.set_enable_developer_extras(true);

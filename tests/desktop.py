@@ -111,6 +111,15 @@ class Site(http.server.BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html")
         self.end_headers()
+        if self.path == "/screen":
+            self.wfile.write(b"""<title>Ready</title>
+                <button style="height:60vh;width:80vw"
+                        onclick="document.documentElement.requestFullscreen()">Full screen</button>
+                <script>
+                document.addEventListener("fullscreenchange", () =>
+                    document.title = document.fullscreenElement ? "Entered" : "Returned");
+                </script>""")
+            return
         name = {"/alpha": "Alpha", "/bravo": "Bravo", "/proof": "No extension",
                 "/skip": "Excluded"}.get(self.path, "Page")
         self.wfile.write((f"<title>{name}</title><script>window.fromPage = true;"
@@ -353,6 +362,58 @@ def archive():
     print("Takeout ZIP picker, setting, folder, history and keyboard settings search passed.")
 
 
+def preferences(name, **prefs):
+    profile = PROFILES / name
+    profile.mkdir(exist_ok=True)
+    with sqlite3.connect(profile / "browser.sqlite") as db:
+        db.execute("CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+        db.executemany("INSERT OR REPLACE INTO prefs VALUES (?,?)", prefs.items())
+
+
+def interaction():
+    preferences("Session", startup="restore")
+    command = [sys.argv[1], "--profile", "Session"]
+    first, second = server_url + "/screen", server_url + "/bravo"
+    subprocess.run([*command, first, second], check=True, timeout=15)
+    win = page("Ready")
+    time.sleep(.6)
+    x("mousemove", "--window", win, 345, 307, "click", 1)
+    page("Entered")
+    element(server_url + "   ·   Press Esc or F11 to exit full screen", "label")
+    key("Escape")
+    page("Returned")
+    element("Address and search bar")
+    x("mousemove", "--window", win, 314, 388, "keydown", "ctrl", "click", 4, "keyup", "ctrl")
+    element("Zoom  110%", "label")
+    key("ctrl+0")
+    element("Zoom  100%", "label")
+    key("F11")
+    element(server_url + "   ·   Press Esc or F11 to exit full screen", "label")
+    key("ctrl+l")
+    element("Address and search bar")
+    key("Escape", "ctrl+shift+w")
+    page("History")
+
+    def session():
+        return json.loads(dict(query("Session", "SELECT key,value FROM prefs"))["session"])
+
+    assert session() == [first, second]
+    subprocess.run(command, check=True, timeout=15)
+    page("Ready")
+    key("ctrl+2")
+    page("Bravo")
+    key("ctrl+w")
+    page("Ready")
+    key("ctrl+w")
+    page("History")
+    assert session() == [first]
+    subprocess.run(command, check=True, timeout=15)
+    page("Ready")
+    key("ctrl+shift+w")
+    page("History")
+    print("Fullscreen, Ctrl+scroll and restoring both a closed window and its last tab passed.")
+
+
 if __name__ == "__main__":
     seed()
     before = checksums()
@@ -364,6 +425,7 @@ if __name__ == "__main__":
         migrate()
         movement()
         archive()
+        interaction()
         assert before == checksums()
         key("ctrl+shift+w")
         assert app.wait(timeout=12) == 0
