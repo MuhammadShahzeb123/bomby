@@ -24,6 +24,7 @@ pub struct Profile {
     pub dir: Option<PathBuf>,
     pub db: Store,
     engine: OnceCell<Engine>,
+    glass: glib::WeakRef<WebContext>,
 }
 pub struct Engine {
     pub context: WebContext,
@@ -47,6 +48,7 @@ impl Profile {
             db,
             dir,
             engine: OnceCell::new(),
+            glass: glib::WeakRef::new(),
         });
         if !private {
             OPEN.with(|o| o.borrow_mut().insert(name.into(), Rc::downgrade(&profile)));
@@ -55,6 +57,16 @@ impl Profile {
     }
     pub fn private(&self) -> bool {
         self.dir.is_none()
+    }
+    /// Liquid Glass views can share an ephemeral pool within this profile.
+    /// Website pages always use a different context, even in private windows.
+    pub fn glass_context(&self) -> WebContext {
+        self.glass.upgrade().unwrap_or_else(|| {
+            let context = WebContext::new_ephemeral();
+            context.set_sandbox_enabled(true);
+            self.glass.set(Some(&context));
+            context
+        })
     }
     pub fn engine(self: &Rc<Self>) -> &Engine {
         self.engine.get_or_init(|| {

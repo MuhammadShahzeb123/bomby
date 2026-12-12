@@ -153,3 +153,4 @@ dialog button.suggested-action { background: #175ccd; color: white; border: none
 
 #connection-error .body { font-size: 15px; }
 #connection-error .section-heading { font-size: 27px; letter-spacing: -.65px; }
+#glass-tab { background: #10192a; }

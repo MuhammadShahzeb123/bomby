@@ -9,7 +9,7 @@ use std::{cell::Cell, rc::Rc};
 use webkit2gtk::{
     HardwareAccelerationPolicy, NavigationPolicyDecision, NavigationPolicyDecisionExt,
     PolicyDecisionExt, PolicyDecisionType, SettingsExt, URIRequestExt, UserContentManager,
-    UserContentManagerExt, WebContext, WebContextExt, WebView, WebViewExt,
+    UserContentManagerExt, WebView, WebViewExt,
 };
 
 fn document(tools: bool, clock: bool, twelve: bool, dim: bool) -> String {
@@ -32,8 +32,29 @@ fn document(tools: bool, clock: bool, twelve: bool, dim: bool) -> String {
 pub fn build(b: &Rc<Browser>) -> gtk::Box {
     let area = gtk::Box::new(gtk::Orientation::Vertical, 0);
     area.set_widget_name("glass-tab");
-    let context = WebContext::new_ephemeral();
-    context.set_sandbox_enabled(true);
+    // Applying Appearance updates every new tab, including hidden ones. Only
+    // create WebKit views after a tab has actually been shown and painted.
+    let queued = Rc::new(Cell::new(false));
+    area.connect_draw(
+        clone!(@weak b => @default-return glib::Propagation::Proceed, move |area, _| {
+            if !queued.replace(true) {
+                glib::idle_add_local_once(clone!(@weak area, @weak b, @strong queued => move || {
+                    if area.is_mapped() {
+                        mount(&b, &area);
+                        area.show_all();
+                    } else {
+                        queued.set(false);
+                    }
+                }));
+            }
+            glib::Propagation::Proceed
+        }),
+    );
+    area
+}
+
+fn mount(b: &Rc<Browser>, area: &gtk::Box) {
+    let context = b.profile.glass_context();
     let scripts = UserContentManager::new();
     let settings = webkit2gtk::Settings::new();
     settings.set_enable_html5_local_storage(false);
@@ -51,6 +72,12 @@ pub fn build(b: &Rc<Browser>) -> gtk::Box {
         .settings(&settings)
         .user_content_manager(&scripts)
         .build();
+    view.set_background_color(&gtk::gdk::RGBA::new(
+        16.0 / 255.0,
+        25.0 / 255.0,
+        42.0 / 255.0,
+        1.0,
+    ));
     view.connect_decide_policy(|_, d, kind| {
         if kind == PolicyDecisionType::Response {
             return false;
@@ -88,7 +115,8 @@ pub fn build(b: &Rc<Browser>) -> gtk::Box {
         }));
     }));
     if !scripts.register_script_message_handler("start") {
-        return home::native(b);
+        area.pack_start(&home::native(b), true, true, 0);
+        return;
     }
     let fallback = clone!(@weak b,@weak area=>move||{
         ui::clear(&area);
@@ -111,7 +139,6 @@ pub fn build(b: &Rc<Browser>) -> gtk::Box {
             fallback()
         }
     });
-    area
 }
 
 #[test]
