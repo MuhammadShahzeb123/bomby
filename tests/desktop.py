@@ -23,6 +23,7 @@ PROFILES = Path(os.environ["XDG_DATA_HOME"]) / "bomby/profiles"
 HISTORY_ROWS = 10000
 background_requested = threading.Event()
 popup_network = threading.Event()
+download_requested = threading.Event()
 BOOKMARKS = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
 <DL><p><DT><H3>Tools</H3>
@@ -135,6 +136,7 @@ class Site(http.server.BaseHTTPRequestHandler):
         if self.path == "/popup-request":
             popup_network.set()
         if self.path == "/download":
+            download_requested.set()
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Disposition", 'attachment; filename="sample.txt"')
@@ -231,8 +233,14 @@ def page(title, private=False):
 
 
 def navigate(text):
+    # A popup or private window can still be releasing keyboard focus. Wait
+    # for the browser field before sending keys to a newly activated window.
     key("ctrl+l")
-    x("type", "--delay", 9, text)
+    address = element("Address and search bar")
+    wait(lambda: address.get_state_set().contains(Atspi.StateType.FOCUSED),
+         "address bar focus")
+    x("type", "--clearmodifiers", "--delay", 6, text)
+    wait(lambda: Atspi.Text.get_text(address, 0, -1) == text, f"complete address {text}")
     key("Return")
 
 
@@ -352,6 +360,7 @@ def migrate():
     print("Consent, CSS, isolated scripts, storage, exclusions and private-window isolation passed.")
     (HOME / "Downloads/sample.txt").write_text("old")
     navigate(server_url + "/download")
+    wait(download_requested.is_set, "HTTP download request")
     target = HOME / "Downloads/sample (1).txt"
     wait(lambda: target.exists() and target.read_text() == "downloaded", "download")
     wait(lambda: query("Chrome-Default", "SELECT path FROM transfers") == [(str(target),)],
