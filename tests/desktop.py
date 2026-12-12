@@ -24,6 +24,8 @@ HISTORY_ROWS = 10000
 background_requested = threading.Event()
 popup_network = threading.Event()
 download_requested = threading.Event()
+held_resource = threading.Event()
+release_resource = threading.Event()
 BOOKMARKS = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
 <DL><p><DT><H3>Tools</H3>
@@ -178,6 +180,11 @@ class Site(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/held-image":
+            held_resource.set()
+            release_resource.wait(45)
+            self.close_connection = True
+            return
         if self.path in ("/bravo", "/unload"):
             background_requested.set()
         if self.path == "/popup-request":
@@ -198,6 +205,22 @@ class Site(http.server.BaseHTTPRequestHandler):
         if self.path == "/unload":
             self.send_header("Cache-Control", "no-store")
         self.end_headers()
+        if self.path == "/pending":
+            self.wfile.write(b"""<title>Pending image</title><body>
+                <img src="/held-image"><p>Still loading</p>""")
+            return
+        if self.path == "/escape":
+            self.wfile.write(b"""<title>Dialog open</title><body>
+                <dialog style="width:80vw;height:70vh">Press Escape</dialog>
+                <script>
+                const modal = document.querySelector("dialog");
+                modal.onclose = () => document.title = "Dialog closed";
+                modal.showModal();
+                window.addEventListener("keydown", event => {
+                    if (event.key === "x" && modal.open) document.title = "Dialog focused";
+                });
+                </script>""")
+            return
         if self.path == "/controls":
             self.wfile.write(b"""<script>
                 sessionStorage.loads = +(sessionStorage.loads || 0) + 1;
@@ -1029,6 +1052,36 @@ def new_visits():
     print("Manual history refresh, opt-in on startup, private isolation and disconnect after clearing passed.")
 
 
+def escape_key():
+    key("ctrl+n")
+    page("New tab")
+    navigate(server_url + "/escape")
+    win = page("Dialog open")
+    x("mousemove", "--window", win, 420, 345, "click", 1)
+    key("x")
+    page("Dialog focused")
+    fill("Address and search bar", "discard this edit")
+    key("Escape")
+    entry = element("Address and search bar")
+    wait(lambda: Atspi.Text.get_text(entry, 0, -1) == server_url + "/escape",
+         "original address after Escape")
+    page("Dialog focused")
+    key("Escape")
+    page("Dialog closed")
+    try:
+        navigate(server_url + "/pending")
+        page("Pending image")
+        wait(held_resource.is_set, "incomplete page resource")
+        stop = element("Stop loading", "push button")
+        key("Escape")
+        wait(lambda: stop.get_name() == "Reload", "stopped pending image")
+        page("Pending image")
+    finally:
+        release_resource.set()
+    key("ctrl+shift+w")
+    print("Escape restored an edited address, dismissed a web dialog and stopped an incomplete load.")
+
+
 def permissions():
     key("ctrl+n")
     page("New tab")
@@ -1092,6 +1145,8 @@ if __name__ == "__main__":
         bookmarks()
         page("History")
         permissions()
+        page("History")
+        escape_key()
         page("History")
         assert before == checksums()
         key("ctrl+shift+w")

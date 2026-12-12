@@ -37,7 +37,6 @@ impl Browser {
             ("reload", "<Control>r"),
             ("reload-button", ""),
             ("force", "<Control><Shift>r"),
-            ("stop", "Escape"),
             ("profiles", "<Control><Shift>m"),
             ("next", "<Control>Tab"),
             ("prev", "<Control><Shift>Tab"),
@@ -88,6 +87,28 @@ impl Browser {
             self.window.add_action(&action);
             app.set_accels_for_action(&format!("win.{name}"), &[&format!("<Control>{number}")]);
         }
+        // A global Escape accelerator would swallow the key even when there
+        // is nothing to stop. Leave it to the focused entry, menu or web page
+        // unless the browser itself has a visible action to dismiss.
+        self.window.connect_key_press_event(
+            clone!(@weak self as b => @default-return glib::Propagation::Proceed, move |_, event| {
+                if event.keyval() != gtk::gdk::keys::constants::Escape
+                    || !(event.state() & gtk::accelerator_get_default_mod_mask()).is_empty()
+                {
+                    return glib::Propagation::Proceed;
+                }
+                if b.fullscreen.get() || b.site_fullscreen.get() {
+                    b.exit_fullscreen();
+                } else if b.reading.get().is_some_and(|p| p.is_drawer()) {
+                    b.toggle_reading();
+                } else if let Some(web) = b.current().filter(|w| w.has_focus() && w.is_loading()) {
+                    web.stop_loading();
+                } else {
+                    return glib::Propagation::Proceed;
+                }
+                glib::Propagation::Stop
+            }),
+        );
         self.app_menu();
     }
 
@@ -137,8 +158,7 @@ impl Browser {
                 self.location.address.grab_focus();
                 self.location.address.select_region(0, -1);
             }
-            "fullscreen" | "stop" if self.fullscreen.get() => self.exit_fullscreen(),
-            "stop" if self.reading.get().is_some_and(|p| p.is_drawer()) => self.toggle_reading(),
+            "fullscreen" if self.fullscreen.get() => self.exit_fullscreen(),
             "fullscreen" if self.location.capture.is_visible() => {
                 self.notify("Stop camera and microphone access before hiding the toolbar.");
             }
@@ -210,14 +230,6 @@ impl Browser {
                 match name {
                     "reload-button" if web.is_loading() => web.stop_loading(),
                     "reload" | "reload-button" => web.reload(),
-                    "stop" => {
-                        if self.location.address.has_focus() {
-                            self.sync_location(true);
-                            web.grab_focus();
-                        } else if web.is_loading() {
-                            web.stop_loading();
-                        }
-                    }
                     "force" => web.reload_bypass_cache(),
                     "zoom-in" | "zoom-out" | "zoom-reset" => {
                         let levels = [
