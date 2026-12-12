@@ -17,7 +17,7 @@ fn consent(b: &Browser, ext: &Extension) -> bool {
     let area = dlg.content_area();
     area.add(&ui::wrap(&ext.name, "heading"));
     area.add(&ui::wrap(
-        "This extension can read and change pages on the sites below. Only enable code you trust.",
+        "Review what this extension can do. Content scripts can read and change matching pages. Enable only code you trust.",
         "body",
     ));
     let text = ui::wrap(&ext.scopes(), "body");
@@ -53,6 +53,33 @@ fn details(b: &Browser) -> anyhow::Result<Vec<(Extension, bool)>> {
     }
     Ok(result)
 }
+fn set_enabled(b: &Browser, name: &str, active: bool) -> anyhow::Result<bool> {
+    let db = &b.profile.db.0;
+    let snapshot: String = db.query_row(
+        "SELECT contents FROM extensions WHERE name=?",
+        [name],
+        |row| row.get(0),
+    )?;
+    if active {
+        let ext: Extension = serde_json::from_str(&snapshot)?;
+        anyhow::ensure!(ext.name == name, "Extension identity mismatch.");
+        if !consent(b, &ext) {
+            return Ok(false);
+        }
+    }
+    // A second window can remove or replace this extension while the
+    // permission dialog is open. Only enable the exact version reviewed.
+    let changed = db.execute(
+        "UPDATE extensions SET enabled=? WHERE name=? AND contents=?",
+        rusqlite::params![active, name, snapshot],
+    )?;
+    anyhow::ensure!(
+        changed == 1,
+        "Extension changed during review. Reload the page."
+    );
+    Ok(true)
+}
+
 fn installed(b: &Rc<Browser>, pane: &gtk::Box) {
     ui::clear(pane);
     let entries = match details(b) {
@@ -78,9 +105,9 @@ fn installed(b: &Rc<Browser>, pane: &gtk::Box) {
         actions.add(&remove);
         actions.add(&switch);
         let version = if ext.version.is_empty() {
-            "Content scripts".to_string()
+            ext.features()
         } else {
-            format!("Version {}", ext.version)
+            format!("Version {}  ·  {}", ext.version, ext.features())
         };
         row(&group, &name, &version, &actions);
         let access = gtk::Expander::new(Some("Site access"));
@@ -88,24 +115,23 @@ fn installed(b: &Rc<Browser>, pane: &gtk::Box) {
         access.set_margin_bottom(14);
         access.add(&ui::wrap(&ext.scopes(), "muted"));
         group.add(&access);
-        let changing = Cell::new(false);
+        let saved = Cell::new(on);
         switch.connect_active_notify(clone!(@weak b, @strong name => move |s| {
-            if changing.replace(true) {
+            let active = s.is_active();
+            if saved.get() == active {
                 return;
             }
-            let active = s.is_active();
-            if active && !consent(&b, &ext) {
-                s.set_active(false);
-            } else if let Err(e) = b.profile.db.0.execute(
-                "UPDATE extensions SET enabled=? WHERE name=?",
-                rusqlite::params![active, name],
-            ) {
-                s.set_active(!active);
-                b.notify(&e.to_string());
-            } else {
-                refresh(&b);
+            match set_enabled(&b, &name, active) {
+                Ok(true) => {
+                    saved.set(active);
+                    refresh(&b);
+                }
+                Ok(false) => s.set_active(saved.get()),
+                Err(error) => {
+                    s.set_active(saved.get());
+                    b.notify(&error.to_string());
+                }
             }
-            changing.set(false);
         }));
         remove.connect_clicked(clone!(@weak b, @weak pane => move |_| {
             if !dialogs::confirm(&b, &format!("Remove {name} from this profile?")) {
@@ -156,7 +182,7 @@ fn import_list(
                         let add = button(
                             &area,
                             &item.name,
-                            &format!("{}  ·  Static content scripts", item.version),
+                            &format!("{}  ·  {}", item.version, ext.features()),
                             "Add disabled",
                         );
                         add.connect_clicked(
@@ -196,7 +222,7 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box) {
     let open = button(
         &area,
         "Load unpacked",
-        "Choose a Manifest V2 or V3 folder with content scripts or styles.",
+        "Choose a Manifest V2 or V3 folder with content scripts, styles or a local popup.",
         "Choose folder…",
     );
     open.connect_clicked(clone!(@weak b, @weak list => move |_| {
@@ -260,7 +286,7 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box) {
         }
     }));
     pane.add(&candidates);
-    pane.add(&ui::wrap("Review site access before enabling an import. Bomby supports static scripts, styles and basic local extension storage. Background workers, toolbar actions and other Chrome APIs are unavailable.","muted"));
+    pane.add(&ui::wrap("Open enabled popups from the toolbar puzzle button. Bomby supports static scripts, styles, local popups and selected extension APIs. Background workers and privileged Chrome APIs are unavailable.","muted"));
     heading(pane, "In this profile");
     pane.add(&list);
     installed(b, &list);

@@ -154,3 +154,6 @@ dialog button.suggested-action { background: #175ccd; color: white; border: none
 #connection-error .body { font-size: 15px; }
 #connection-error .section-heading { font-size: 27px; letter-spacing: -.65px; }
 #glass-tab { background: #10192a; }
+#extension-menu button { min-height: 36px; border-radius: 9px; padding: 0 11px; }
+#extension-menu button.icon { min-width: 32px; min-height: 32px; padding: 0; }
+#extension-menu separator { margin: 3px 8px; }

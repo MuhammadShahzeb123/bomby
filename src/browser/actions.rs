@@ -13,6 +13,7 @@ impl Browser {
             ("bookmarks", "<Control><Shift>o"),
             ("bookmarks-bar", "<Control><Shift>b"),
             ("extensions", ""),
+            ("extension-menu", ""),
             ("import", ""),
             ("vault", ""),
             ("contact", ""),
@@ -148,6 +149,7 @@ impl Browser {
             "profiles" => self.profile_menu(),
             "menu" => self.location.menu.set_active(true),
             "site" => self.site_info(),
+            "extension-menu" => self.extensions_menu(),
             "bookmarks" | "history" | "downloads" | "extensions" | "settings" => {
                 self.show_page(&format!("bomby://{name}"))
             }

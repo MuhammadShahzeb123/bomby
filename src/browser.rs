@@ -1,4 +1,5 @@
 mod actions;
+mod addons;
 mod failure;
 mod location;
 mod navigation;

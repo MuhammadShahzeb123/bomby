@@ -12,6 +12,12 @@ xvfb-run -a -s '-screen 0 1280x900x24 -noreset' dbus-run-session -- bash -eu -c 
     xfwm4 --compositor=off > "$HOME/wm.log" 2>&1 &
     wm=$!
     trap "kill $wm 2>/dev/null || true; wait $wm 2>/dev/null || true" EXIT
-    sleep 0.6
+    # Wait for the window manager to publish its desktop before activating a window.
+    for i in {1..300}; do
+        if xdotool get_desktop >/dev/null 2>&1; then break; fi
+        kill -0 "$wm"
+        sleep .05
+    done
+    xdotool get_desktop >/dev/null
     python3 -u tests/desktop.py "$0"
 ' "${1:-target/release/bomby}"

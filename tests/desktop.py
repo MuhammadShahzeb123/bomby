@@ -1,4 +1,5 @@
 """Drive the real GTK application in an isolated X11 desktop using named controls."""
+from contextlib import closing
 import hashlib
 import http.server
 import json
@@ -21,6 +22,7 @@ CHROME = Path(os.environ["XDG_CONFIG_HOME"]) / "google-chrome"
 PROFILES = Path(os.environ["XDG_DATA_HOME"]) / "bomby/profiles"
 HISTORY_ROWS = 10000
 background_requested = threading.Event()
+popup_network = threading.Event()
 BOOKMARKS = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
 <DL><p><DT><H3>Tools</H3>
@@ -28,7 +30,7 @@ BOOKMARKS = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
 </DL><p></DL><p></DL><p>"""
 
 
-def seed():
+def seed(server_url):
     assert not CHROME.exists() and not PROFILES.exists()
     work = CHROME / "Default"
     second = CHROME / "Profile 2"
@@ -55,7 +57,8 @@ def seed():
                         for i in range(HISTORY_ROWS)))
         db.execute("INSERT INTO urls VALUES('https://auth.example/?code=demo','Skipped',1)")
     for letter, manifest in [
-        ("a", {"name": "Fixture reader", "permissions": ["storage"], "content_scripts": [
+        ("a", {"name": "Fixture reader", "permissions": ["storage"], "default_locale": "en",
+               "action": {"default_popup": "popup.html"}, "content_scripts": [
             {"matches": ["*://127.0.0.1/*"], "exclude_matches": ["*://127.0.0.1/skip*"],
              "css": ["reader.css"], "js": ["reader.js"]},
             {"matches": ["http://127.0.0.1/proof*"], "js": ["proof.js"]}]}),
@@ -65,6 +68,28 @@ def seed():
         dest.mkdir(parents=True)
         (dest / "manifest.json").write_text(json.dumps({
             "manifest_version": 3, "version": "1.2.0", **manifest}))
+        locale = dest / "_locales/en"
+        locale.mkdir(parents=True)
+        (locale / "messages.json").write_text(json.dumps({
+            "hello": {"message": "Read $COUNT$ times", "placeholders": {"count": {"content": "$1"}}}
+        }))
+        (dest / "popup.html").write_text("""
+            <link rel="stylesheet" href="popup.css">
+            <p id="counter">Waiting for the script</p><script src="popup.js"></script>""")
+        (dest / "popup.css").write_text("body { --popup-style: yes; }")
+        (dest / "popup.js").write_text("""
+            (async () => {
+                try { await fetch("__SERVER__/popup-request", {mode: "no-cors"}); } catch {}
+                const {visits} = await chrome.storage.local.get("visits");
+                const msg = browser.i18n.getMessage("Hello", String(visits));
+                document.querySelector("#counter").textContent = msg;
+                if (chrome.runtime.id === "a".repeat(32)
+                    && browser.runtime.getManifest().name === "Fixture reader"
+                    && getComputedStyle(document.body).getPropertyValue("--popup-style").trim() === "yes") {
+                    await chrome.storage.local.set({popup: msg});
+                }
+            })();
+        """.replace("__SERVER__", server_url))
         (dest / "reader.css").write_text(":root { --fixture-style: yes; }")
         (dest / "reader.js").write_text(
             "document.documentElement.dataset.first='yes';"
@@ -72,6 +97,8 @@ def seed():
         (dest / "proof.js").write_text("""
             const root = document.documentElement;
             if (root.dataset.first === 'yes' && typeof window.fromPage === 'undefined'
+                && chrome.runtime.getManifest().version === "1.2.0"
+                && browser.i18n.getMessage("@@extension_id") === "a".repeat(32)
                 && getComputedStyle(root).getPropertyValue('--fixture-style').trim() === 'yes') {
                 (async () => {
                     const {visits} = await chrome.storage.local.get({visits: 0});
@@ -105,6 +132,8 @@ class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/bravo":
             background_requested.set()
+        if self.path == "/popup-request":
+            popup_network.set()
         if self.path == "/download":
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
@@ -150,7 +179,7 @@ def query(name, sql):
     file = PROFILES / name / "browser.sqlite"
     if not file.exists():
         return []
-    with sqlite3.connect(f"{file.as_uri()}?mode=ro", uri=True) as db:
+    with closing(sqlite3.connect(f"{file.as_uri()}?mode=ro", uri=True)) as db:
         return db.execute(sql).fetchall()
 
 
@@ -213,7 +242,12 @@ def desktop():
     for i in range(root.get_child_count()):
         node = root.get_child_at_index(i)
         if node and node.get_process_id() == app.pid:
-            yield from walk(node)
+            # The same action can appear in the toolbars of several profiles.
+            windows = [node.get_child_at_index(i) for i in range(node.get_child_count())]
+            windows = [w for w in windows if w]
+            windows.sort(key=lambda w: not w.get_state_set().contains(Atspi.StateType.ACTIVE))
+            for win in windows:
+                yield from walk(win)
 
 
 def element(name, role=None, desc=None):
@@ -289,6 +323,13 @@ def migrate():
     page("Extension passed 2")
     assert query("Chrome-Default", "SELECT key,value FROM extension_storage") == [("visits", "2")]
     assert not query("Default", "SELECT key,value FROM extension_storage")
+    click("Extensions")
+    click("Open Fixture reader popup")
+    wait(lambda: query("Chrome-Default", "SELECT value FROM extension_storage WHERE key='popup'") ==
+         [('"Read 2 times"',)], "localized popup with local stylesheet and shared storage")
+    assert not popup_network.is_set(), "The local popup unexpectedly contacted the server"
+    click("Close extension popup")
+    print("The toolbar popup shared isolated extension storage and localized its message.")
     navigate(server_url + "/skip")
     page("Excluded")
     time.sleep(.5)
@@ -524,11 +565,11 @@ def failures():
 
 
 if __name__ == "__main__":
-    seed()
-    before = checksums()
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     server_url = f"http://127.0.0.1:{server.server_port}"
+    seed(server_url)
+    before = checksums()
     app = subprocess.Popen([sys.argv[1], "--timing"])
     try:
         migrate()

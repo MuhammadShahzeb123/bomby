@@ -39,7 +39,7 @@ impl Location {
         menu.set_tooltip_text(Some("Customize and control Bomby  ·  Alt+F"));
         menu.set_focus_on_click(false);
         menu.style_context().add_class("icon");
-        let extensions = ui::icon("extensions", 19, "Extensions", "win.extensions");
+        let extensions = ui::icon("extensions", 19, "Extensions", "win.extension-menu");
         let downloads = ui::icon("download", 19, "Downloads  ·  Ctrl+J", "win.downloads");
         let omni = gtk::Box::new(Horizontal, 6);
         omni.set_widget_name("omnibox");

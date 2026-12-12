@@ -25,6 +25,7 @@ pub struct Profile {
     pub db: Store,
     engine: OnceCell<Engine>,
     glass: glib::WeakRef<WebContext>,
+    pub extension_revision: std::cell::Cell<u64>,
 }
 pub struct Engine {
     pub context: WebContext,
@@ -49,6 +50,7 @@ impl Profile {
             dir,
             engine: OnceCell::new(),
             glass: glib::WeakRef::new(),
+            extension_revision: Default::default(),
         });
         if !private {
             OPEN.with(|o| o.borrow_mut().insert(name.into(), Rc::downgrade(&profile)));
@@ -214,6 +216,8 @@ impl Profile {
         Ok(())
     }
     pub fn refresh_extensions(self: &Rc<Self>) -> Result<()> {
+        self.extension_revision
+            .set(self.extension_revision.get().wrapping_add(1));
         if let Some(engine) = self.engine.get() {
             self.install_extensions(engine)?;
         }

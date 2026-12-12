@@ -1,8 +1,12 @@
-//! A deliberately limited compatibility layer for declarative Chrome content
-//! scripts. A profile import never runs code. Each install needs separate consent.
+//! Chrome content scripts, constrained toolbar popups and selected local APIs.
+//! Importing a profile never runs code. Each activation needs separate consent.
+mod metadata;
+mod popup;
 mod storage;
 use crate::{data::Store, files, profile::Profile};
 use anyhow::{bail, ensure, Context, Result};
+use metadata::Metadata;
+use popup::Popup;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -21,6 +25,10 @@ pub struct Extension {
     pub version: String,
     #[serde(default)]
     storage: bool,
+    #[serde(default)]
+    popup: Option<Popup>,
+    #[serde(default)]
+    metadata: Option<Metadata>,
     // Preserve the on-disk representation used by Bomby 0.1 and 0.2.
     #[serde(flatten)]
     first: Script,
@@ -28,7 +36,7 @@ pub struct Extension {
     more: Vec<Script>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Default)]
 struct Script {
     matches: Vec<String>,
     #[serde(default)]
@@ -205,45 +213,13 @@ impl Script {
     }
 }
 
-fn display_name(manifest: &Value, dir: &Path) -> Result<String> {
-    let raw = manifest["name"]
-        .as_str()
-        .context("Missing extension name")?;
-    let name = if let Some(key) = raw
-        .strip_prefix("__MSG_")
-        .and_then(|s| s.strip_suffix("__"))
-    {
-        let lang = manifest["default_locale"].as_str().unwrap_or("en");
-        ensure!(
-            lang.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'),
-            "Invalid locale"
-        );
-        let messages: Value = serde_json::from_str(&files::text(
-            dir,
-            &format!("_locales/{lang}/messages.json"),
-            MIB,
-        )?)?;
-        messages
-            .as_object()
-            .and_then(|items| items.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)))
-            .and_then(|(_, v)| v["message"].as_str())
-            .context("Missing localized extension name")?
-            .to_owned()
-    } else {
-        raw.to_owned()
-    };
-    ensure!(
-        !name.is_empty() && files::clean(&name, 100) == name,
-        "Invalid extension name"
-    );
-    Ok(name)
-}
-
 impl Extension {
     fn inspect(dir: &Path) -> Result<Candidate> {
         ensure!(files::directory(dir), "Select an extension folder");
         let m: Value = serde_json::from_str(&files::text(dir, "manifest.json", MIB)?)?;
-        let name = display_name(&m, dir)?;
+        let mut metadata = Metadata::read(&m, dir)?;
+        let name = metadata.display_name()?;
+        metadata.localize_name(&name);
         let version = files::clean(m["version"].as_str().unwrap_or_default(), 40);
         let result = (|| {
             ensure!(
@@ -252,8 +228,6 @@ impl Extension {
             );
             for (key, reason) in [
                 ("background", "Requires a background page or service worker"),
-                ("action", "Requires a Chrome toolbar action"),
-                ("browser_action", "Requires a Chrome toolbar action"),
                 ("page_action", "Requires a Chrome page action"),
                 ("declarative_net_request", "Requires Chrome network rules"),
                 ("chrome_url_overrides", "Replaces a Chrome browser page"),
@@ -289,21 +263,41 @@ impl Extension {
                     bail!("Requires {key} ({})", files::clean(permission, 65));
                 }
             }
-            let scripts = m["content_scripts"]
-                .as_array()
-                .context("No static content scripts or styles")?;
-            ensure!(
-                (1..=32).contains(&scripts.len()),
-                "Expected 1–32 content scripts"
-            );
             let mut remaining = 8 * MIB;
+            ensure!(
+                m.get("action").is_none() || m.get("browser_action").is_none(),
+                "Conflicting toolbar actions"
+            );
+            let popup = m
+                .get("action")
+                .or_else(|| m.get("browser_action"))
+                .map(|config| Popup::parse(dir, config, &mut remaining))
+                .transpose()?;
+            let scripts = match m.get("content_scripts") {
+                Some(items) => items
+                    .as_array()
+                    .context("Expected an array of content scripts")?
+                    .as_slice(),
+                None => &[],
+            };
+            ensure!(scripts.len() <= 32, "Too many content scripts");
+            ensure!(
+                !scripts.is_empty() || popup.is_some(),
+                "No static content scripts, styles or toolbar popup"
+            );
             let mut parse = |s| Script::parse(s, dir, &mut remaining);
-            let first = parse(&scripts[0])?;
-            let more = scripts[1..].iter().map(parse).collect::<Result<_>>()?;
+            let first = scripts
+                .first()
+                .map(&mut parse)
+                .transpose()?
+                .unwrap_or_default();
+            let more = scripts.iter().skip(1).map(parse).collect::<Result<_>>()?;
             Ok(Self {
                 name: name.clone(),
                 version: version.clone(),
                 storage: !permissions.is_empty(),
+                metadata: Some(metadata),
+                popup,
                 first,
                 more,
             })
@@ -318,8 +312,28 @@ impl Extension {
         Self::inspect(dir)?.result
     }
     fn scripts(&self) -> impl Iterator<Item = &Script> {
-        std::iter::once(&self.first).chain(self.more.iter())
+        std::iter::once(&self.first)
+            .chain(self.more.iter())
+            .filter(|s| !s.matches.is_empty())
     }
+    pub fn has_popup(&self) -> bool {
+        self.popup.is_some()
+    }
+
+    pub fn features(&self) -> String {
+        let mut features = Vec::new();
+        if self.scripts().next().is_some() {
+            features.push("Content scripts");
+        }
+        if self.has_popup() {
+            features.push("Toolbar popup");
+        }
+        if self.storage {
+            features.push("Local storage");
+        }
+        features.join("  ·  ")
+    }
+
     pub fn scopes(&self) -> String {
         let mut summary = self
             .scripts()
@@ -336,10 +350,13 @@ impl Extension {
             })
             .collect::<Vec<_>>()
             .join("\n");
+        if self.has_popup() {
+            summary.push_str("\nDisplay a local toolbar popup.");
+        }
         if self.storage {
             summary.push_str("\nSave up to 10 MiB of local extension data in this profile.");
         }
-        summary
+        summary.trim().to_owned()
     }
     // Never replace an enabled extension with unreviewed content bearing the same name.
     pub fn stage(&self, db: &Store) -> Result<bool> {
@@ -356,6 +373,28 @@ impl Extension {
         db.0.execute("UPDATE extensions SET enabled=1 WHERE name=?", [&self.name])?;
         Ok(())
     }
+    fn api(
+        &self,
+        profile: &Rc<Profile>,
+        manager: &UserContentManager,
+        world: Option<&str>,
+    ) -> Result<(String, Option<Channel>)> {
+        let mut api = self
+            .metadata
+            .as_ref()
+            .map(Metadata::script)
+            .transpose()?
+            .unwrap_or_default();
+        let channel = if self.storage {
+            let channel = Channel::register(profile, manager, world, &self.name)?;
+            api.push_str(&channel.script());
+            Some(channel)
+        } else {
+            None
+        };
+        Ok((api, channel))
+    }
+
     pub fn apply(profile: &Rc<Profile>, manager: &UserContentManager) -> Result<Vec<Channel>> {
         manager.remove_all_scripts();
         manager.remove_all_style_sheets();
@@ -373,16 +412,13 @@ impl Extension {
             let ext: Self = serde_json::from_str(row.get_ref(1)?.as_str()?)?;
             ensure!(name == ext.name, "Extension identity mismatch.");
             let world = format!("bomby.extension.{}", glib::uuid_string_random());
-            let api = if ext.storage {
-                let handle = Channel::register(profile, manager, &world, name)?;
-                let api = handle.script();
-                channels.push(handle);
-                Some(api)
-            } else {
-                None
-            };
+            if ext.scripts().all(|s| s.js.is_empty()) {
+                continue;
+            }
+            let (api, channel) = ext.api(profile, manager, Some(&world))?;
+            channels.extend(channel);
             for s in ext.scripts() {
-                s.inject(manager, &world, api.as_deref());
+                s.inject(manager, &world, (!s.js.is_empty()).then_some(api.as_str()));
             }
         }
         Ok(channels)
@@ -419,7 +455,7 @@ pub fn scan(profile: &Path) -> Result<Vec<Candidate>> {
         let Some(id) = dir.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
-        if id.len() != 32 || !id.bytes().all(|c| (b'a'..=b'p').contains(&c)) {
+        if !metadata::valid_id(id) {
             continue;
         }
         let candidate = (|| {
@@ -432,11 +468,7 @@ pub fn scan(profile: &Path) -> Result<Vec<Candidate>> {
                 .1;
             let item = Extension::inspect(latest)?;
             if let Ok(ext) = &item.result {
-                let size = ext
-                    .scripts()
-                    .flat_map(|s| s.css.iter().chain(&s.js))
-                    .map(|s| s.len() as u64)
-                    .sum::<u64>();
+                let size = serde_json::to_vec(ext)?.len() as u64;
                 budget = budget
                     .checked_sub(size)
                     .context("Profile extension import limit reached")?;

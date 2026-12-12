@@ -1,4 +1,5 @@
-// Installed only in one explicitly enabled extension's isolated world. Each
+// Installed only for an enabled extension in its isolated script world or
+// in a dedicated local popup with no page navigation. Each
 // activation gets a different channel. The native side selects the owner.
 ((channel) => {
   if (globalThis.chrome?.storage?.local) return;

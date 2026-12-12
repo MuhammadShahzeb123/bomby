@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Scratchpad",
+  "description": "Keep one note in this browser profile.",
+  "version": "1.0",
+  "permissions": ["storage"],
+  "action": {
+    "default_title": "Scratchpad",
+    "default_popup": "popup.html"
+  }
+}

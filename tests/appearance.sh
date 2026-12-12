@@ -22,7 +22,13 @@ PY
 xvfb-run -a -s '-screen 0 1280x850x24 -noreset' dbus-run-session -- bash -eu -c '
 xfwm4 --compositor=off > "$HOME/wm" 2>&1 &
 wm=$!
-sleep .7
+# Wait for the window manager to publish its desktop before activating a window.
+for i in {1..300}; do
+    if xdotool get_desktop >/dev/null 2>&1; then break; fi
+    kill -0 "$wm"
+    sleep .05
+done
+xdotool get_desktop >/dev/null
 GDK_PIXBUF_MODULE_FILE=/dev/null "$0" --timing bomby://newtab bomby://newtab bomby://newtab 2>"$HOME/log" &
 pid=$!
 trap "kill $pid $wm 2>/dev/null || true" EXIT

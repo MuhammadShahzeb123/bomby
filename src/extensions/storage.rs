@@ -148,7 +148,7 @@ impl Reply {
 pub struct Channel {
     manager: UserContentManager,
     channel: String,
-    world: String,
+    world: Option<String>,
     signal: Option<glib::SignalHandlerId>,
 }
 
@@ -156,7 +156,7 @@ impl Channel {
     pub fn register(
         profile: &Rc<Profile>,
         manager: &UserContentManager,
-        world: &str,
+        world: Option<&str>,
         name: &str,
     ) -> Result<Self> {
         ensure!(
@@ -168,6 +168,7 @@ impl Channel {
             glib::uuid_string_random().replace('-', "")
         );
         let user = Rc::downgrade(profile);
+        let revision = profile.extension_revision.get();
         let extension = name.to_owned();
         let signal = manager.connect_local(
             &format!("script-message-with-reply-received::{channel}"),
@@ -184,21 +185,37 @@ impl Channel {
                 };
                 let output = user
                     .upgrade()
-                    .filter(|_| input.is_string())
+                    .filter(|profile| {
+                        input.is_string() && revision == profile.extension_revision.get()
+                    })
                     .and_then(|profile| execute(&profile.db, &extension, &input.to_str()).ok())
                     .unwrap_or_else(|| json!({"ok":false}));
                 reply.send(&JsValue::new_string(&context, Some(&output.to_string())));
                 Some(true.to_value())
             },
         );
-        if !manager.register_script_message_handler_with_reply(&channel, world) {
+        let registered = match world {
+            Some(name) => manager.register_script_message_handler_with_reply(&channel, name),
+            // The high-level binding misses the nullable argument. Only
+            // standalone extension popups use the default script world.
+            // SAFETY: WebKit accepts a null default world, and the manager
+            // and NUL-terminated channel are borrowed for this call only.
+            None => unsafe {
+                ffi::webkit_user_content_manager_register_script_message_handler_with_reply(
+                    manager.to_glib_none().0,
+                    channel.to_glib_none().0,
+                    std::ptr::null(),
+                ) != glib::ffi::GFALSE
+            },
+        };
+        if !registered {
             manager.disconnect(signal);
             bail!("Could not start isolated extension storage.");
         }
         Ok(Self {
             manager: manager.clone(),
             channel,
-            world: world.to_string(),
+            world: world.map(str::to_owned),
             signal: Some(signal),
         })
     }
@@ -210,8 +227,13 @@ impl Channel {
 
 impl Drop for Channel {
     fn drop(&mut self) {
-        self.manager
-            .unregister_script_message_handler_in_world(&self.channel, &self.world);
+        if let Some(world) = &self.world {
+            self.manager
+                .unregister_script_message_handler_in_world(&self.channel, world);
+        } else {
+            self.manager
+                .unregister_script_message_handler(&self.channel);
+        }
         if let Some(signal) = self.signal.take() {
             self.manager.disconnect(signal);
         }
