@@ -141,15 +141,49 @@ pub fn internal(input: &str) -> Option<&str> {
     ok.then_some(key)
 }
 
+fn challenge(url: &Url) -> bool {
+    url.scheme() == "https"
+        && matches!(
+            url.host_str(),
+            Some("www.google.com" | "google.com" | "sorry.google.com")
+        )
+        && (url.path() == "/sorry" || url.path().starts_with("/sorry/"))
+}
+
 pub fn google_challenge(input: &str) -> bool {
-    web_url(input).is_some_and(|url| {
-        url.scheme() == "https"
-            && matches!(
-                url.host_str(),
-                Some("www.google.com" | "google.com" | "sorry.google.com")
+    web_url(input).is_some_and(|url| challenge(&url))
+}
+
+/// Verification screens and common one-time sign-in callbacks may be visited
+/// normally. Keep them out of automatic history, suggestions and restoration.
+pub(crate) fn reusable_url(raw: &str) -> Option<Url> {
+    fn temporary(params: &str) -> bool {
+        url::form_urlencoded::parse(params.as_bytes()).any(|(key, _)| {
+            matches!(
+                key.to_ascii_lowercase().as_str(),
+                "access_token"
+                    | "id_token"
+                    | "refresh_token"
+                    | "samlresponse"
+                    | "oauth_token"
+                    | "session_token"
+                    | "code"
             )
-            && (url.path() == "/sorry" || url.path().starts_with("/sorry/"))
-    })
+        })
+    }
+    if raw.len() > 65536 {
+        return None;
+    }
+    let url = web_url(raw)?;
+    if challenge(&url)
+        || url.query().is_some_and(temporary)
+        || url.fragment().is_some_and(|f| {
+            temporary(f) || f.split_once('?').is_some_and(|(_, query)| temporary(query))
+        })
+    {
+        return None;
+    }
+    Some(url)
 }
 
 pub fn resolve(input: &str, engine: &str) -> Result<String> {
@@ -333,7 +367,14 @@ impl Store {
         Ok(())
     }
     pub fn save(&self, list: List, url: &str, title: &str) -> Result<()> {
-        let url = web_url(url).context("Only regular web pages can be saved.")?;
+        let url = if list == List::History {
+            let Some(url) = reusable_url(url) else {
+                return Ok(());
+            };
+            url
+        } else {
+            web_url(url).context("Only regular web pages can be saved.")?
+        };
         self.0.execute(
             "INSERT OR REPLACE INTO pages VALUES (?,?,?,unixepoch('subsec')*1000000)",
             [list.title(), url.as_str(), title],
@@ -371,14 +412,14 @@ impl Store {
         let urls = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(urls
             .into_iter()
-            .filter(|url| web_url(url).is_some())
+            .filter(|url| reusable_url(url).is_some())
             .collect())
     }
 
     pub fn set_startup(&self, urls: &[String]) -> Result<()> {
         ensure!(
-            urls.len() <= 32 && urls.iter().all(|url| web_url(url).is_some()),
-            "Use up to 32 HTTP or HTTPS addresses."
+            urls.len() <= 32 && urls.iter().all(|url| reusable_url(url).is_some()),
+            "Use up to 32 HTTP or HTTPS addresses. Omit temporary sign-in and verification links."
         );
         let tx = self.0.unchecked_transaction()?;
         tx.execute("DELETE FROM startup", [])?;
@@ -396,6 +437,35 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn temporary_links_can_open_but_are_not_recorded_or_reopened_at_startup() {
+        let db = Store::open(None).unwrap();
+        for link in [
+            "https://www.google.com/sorry/index?continue=sample",
+            "https://sorry.google.com/sorry/",
+            "https://login.example/?client=1&%63ode=once",
+            "https://login.example/#/callback?ID_TOKEN=once",
+            "https://login.example/#SAMLResponse=once",
+            "https://login.example/#access_token=once&scope=local",
+        ] {
+            assert!(web_url(link).is_some());
+            assert!(reusable_url(link).is_none());
+            db.save(List::History, link, "Verification").unwrap();
+            assert!(db.set_startup(&[link.into()]).is_err());
+        }
+        assert!(db.pages(List::History, "", 10).unwrap().is_empty());
+        for link in [
+            "https://www.google.com/search?q=access_token",
+            "https://accounts.google.com/",
+            "https://docs.example/#about-code",
+            "https://docs.example/sorry/",
+        ] {
+            assert!(reusable_url(link).is_some());
+            db.save(List::History, link, "Regular page").unwrap();
+        }
+        assert_eq!(db.pages(List::History, "", 10).unwrap().len(), 4);
+    }
+
     #[test]
     fn addresses_and_queries() {
         assert_eq!(

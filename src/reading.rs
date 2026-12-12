@@ -1,5 +1,8 @@
 //! A profile's reading list is independent of history and bookmarks.
-use crate::{chrome, data::Store, files};
+use crate::{
+    data::{self, Store},
+    files,
+};
 use anyhow::{Context, Result};
 use rusqlite::params;
 
@@ -11,7 +14,7 @@ pub struct Saved {
 
 impl Store {
     pub fn save_reading(&self, input: &str, title: &str, stamp: Option<i64>) -> Result<bool> {
-        let url = chrome::importable(input).context("Choose a regular web page to save.")?;
+        let url = data::reusable_url(input).context("Choose a regular web page to save.")?;
         let title = files::clean(title, 512);
         let mut stmt = self.0.prepare_cached(
             "INSERT OR IGNORE INTO reading_list(url,title,stamp) VALUES(?,?,coalesce(?,unixepoch()))",

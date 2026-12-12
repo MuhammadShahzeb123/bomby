@@ -1,6 +1,6 @@
 //! Lazily constructed, per-window reading panel with profile-local data.
 use super::*;
-use crate::{chrome, reading::Saved};
+use crate::reading::Saved;
 
 const PAGE: u32 = 40;
 const DOCK_WIDTH: i32 = 960;
@@ -44,7 +44,7 @@ impl Browser {
     pub(super) fn can_save_reading(&self, tab: &Tab) -> bool {
         !self.profile.private()
             && !tab.failed.get()
-            && chrome::importable(&tab.url())
+            && data::reusable_url(&tab.url())
                 .is_some_and(|u| !self.profile.db.in_reading(u.as_str()))
     }
 
@@ -227,7 +227,7 @@ impl Panel {
         if !self.widget.is_visible() {
             return;
         }
-        let address = chrome::importable(url);
+        let address = data::reusable_url(url);
         let exists = address
             .as_ref()
             .is_some_and(|u| b.profile.db.in_reading(u.as_str()));
@@ -326,7 +326,7 @@ fn row(b: &Rc<Browser>, item: Saved) -> gtk::Box {
     open.add(&summary);
     open.set_tooltip_text(Some(&url));
     open.connect_clicked(clone!(@weak b, @strong url=>move |_| {
-        if chrome::importable(&url).is_none() {return;}
+        if data::reusable_url(&url).is_none() {return;}
         if let Err(e)=b.profile.db.mark_reading(&url,true) {
             return b.notify(&e.to_string());
         }

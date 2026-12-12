@@ -1,6 +1,9 @@
 //! Per-profile shortcuts. Never fetch icons or visit a destination until
 //! selected. The isolated Liquid Glass page only gets labels and hostnames.
-use crate::{chrome, data::Store, files};
+use crate::{
+    data::{self, Store},
+    files,
+};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,7 +19,7 @@ pub struct Shortcut {
 impl Shortcut {
     pub fn new(name: &str, url: &str) -> Result<Self> {
         ensure!(url.len() <= 8192, "Use a shorter address.");
-        let address = chrome::importable(url.trim())
+        let address = data::reusable_url(url.trim())
             .context("Use a full HTTP or HTTPS address without sign-in information.")?;
         let label = files::clean(name, 80);
         let name = if label.is_empty() {

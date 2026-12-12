@@ -421,7 +421,7 @@ impl Browser {
             self.exit_fullscreen();
         }
         let url = tab.url();
-        if !url.is_empty() {
+        if data::internal(&url).is_some() || data::reusable_url(&url).is_some() {
             let mut closed = self.closed.borrow_mut();
             if closed.len() >= 25 {
                 closed.remove(0);
@@ -454,7 +454,7 @@ impl Browser {
                     && w.camera_capture_state() == MediaCaptureState::None
                     && w.display_capture_state() == MediaCaptureState::None
                     && w.microphone_capture_state() == MediaCaptureState::None
-                    && w.uri().as_deref().and_then(data::web_url).is_some()
+                    && w.uri().as_deref().and_then(data::reusable_url).is_some()
             })
     }
 

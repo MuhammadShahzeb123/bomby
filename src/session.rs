@@ -1,6 +1,6 @@
 //! Persist a window's web addresses and tab positions. WebKit's private
 //! navigation state, form values and document contents stay out of this list.
-use crate::{chrome, data::Store};
+use crate::data::{self, Store};
 use anyhow::Result;
 
 pub const MAX_TABS: usize = 50;
@@ -12,9 +12,8 @@ pub struct Launch {
     pub selected: usize,
 }
 
-pub(crate) fn address(raw: &str) -> Option<String> {
-    let url = chrome::importable(raw)?;
-    (!crate::data::google_challenge(url.as_str())).then(|| url.into())
+fn address(raw: &str) -> Option<String> {
+    data::reusable_url(raw).map(Into::into)
 }
 
 fn urls(db: &Store, key: &str) -> Vec<String> {

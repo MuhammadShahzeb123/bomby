@@ -196,7 +196,7 @@ impl Browser {
             if event == LoadEvent::Finished {
                 tab.set_title(&title(w));
                 if history_enabled(&b, &tab, w) {
-                    if let Some(url) = w.uri().filter(|u| data::web_url(u).is_some()) {
+                    if let Some(url) = w.uri() {
                         if let Err(e) = b.profile.db.save(List::History, &url, &title(w)) {
                             b.notify(&e.to_string());
                         }

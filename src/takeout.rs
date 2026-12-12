@@ -3,7 +3,7 @@
 //! local filename. All entries in a ZIP import share one SQLite transaction.
 use crate::{
     chrome,
-    data::{List, Store},
+    data::{self, List, Store},
     files,
 };
 use anyhow::{ensure, Context, Result};
@@ -139,7 +139,7 @@ fn reading_list(db: &Store, text: &str) -> Result<usize> {
     let doc = Html::parse_document(data);
     let mut count = 0;
     for link in doc.select(&Selector::parse("a[href]").unwrap()) {
-        let Some(url) = link.value().attr("href").and_then(chrome::importable) else {
+        let Some(url) = link.value().attr("href").and_then(data::reusable_url) else {
             continue;
         };
         let stamp = link
@@ -306,7 +306,7 @@ impl Store {
                 .prepare_cached("INSERT OR IGNORE INTO bookmark_paths VALUES (?,?,?)")?;
             let mut count = 0;
             for link in doc.select(&Selector::parse("a[href]").unwrap()) {
-                let Some(url) = link.value().attr("href").and_then(chrome::importable) else {
+                let Some(url) = link.value().attr("href").and_then(data::reusable_url) else {
                     continue;
                 };
                 let title = files::clean(&link.text().collect::<String>(), 512);
@@ -328,7 +328,7 @@ impl Store {
             let mut insert = self.0.prepare_cached("INSERT OR IGNORE INTO pages VALUES ('History',?,?,coalesce(?,unixepoch()*1000000))")?;
             let mut count = 0;
             for item in visits {
-                if let Some(url) = chrome::importable(&item.url) {
+                if let Some(url) = data::reusable_url(&item.url) {
                     count += insert.execute(params![
                         url.as_str(),
                         files::clean(&item.title, 512),

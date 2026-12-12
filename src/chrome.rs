@@ -16,7 +16,6 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use url::Url;
 
 const MIB: u64 = 1024 * 1024;
 const CHROME_EPOCH: i64 = 11_644_473_600_000_000;
@@ -235,32 +234,6 @@ fn destination(root: &Path, source: &Source) -> Result<(String, Store)> {
     Ok((name, db))
 }
 
-pub(crate) fn importable(raw: &str) -> Option<Url> {
-    if raw.len() > 65536 {
-        return None;
-    }
-    let url = data::web_url(raw)?;
-    // Skip common one-time authentication redirects in old browsing history.
-    if url.query_pairs().any(|(key, _)| {
-        matches!(
-            key.to_ascii_lowercase().as_str(),
-            "access_token"
-                | "id_token"
-                | "refresh_token"
-                | "samlresponse"
-                | "oauth_token"
-                | "session_token"
-                | "code"
-        )
-    }) || url
-        .fragment()
-        .is_some_and(|f| f.contains("access_token=") || f.contains("id_token="))
-    {
-        return None;
-    }
-    Some(url)
-}
-
 fn stamp(time: i64) -> i64 {
     time.saturating_sub(CHROME_EPOCH).max(0)
 }
@@ -302,7 +275,7 @@ pub(crate) fn add_bookmarks(
         };
         let mut todo = vec![(tree, folder, true)];
         while let Some((node, mut path, is_root)) = todo.pop() {
-            if let Some(url) = node.url.as_deref().and_then(importable) {
+            if let Some(url) = node.url.as_deref().and_then(data::reusable_url) {
                 let time = node
                     .date_added
                     .and_then(|s| s.parse::<i64>().ok())
@@ -360,7 +333,7 @@ fn history(db: &Store, file: &Path) -> Result<usize> {
         db.0.prepare_cached("INSERT OR IGNORE INTO pages VALUES ('History',?,?,?)")?;
     let mut count = 0;
     while let Some(row) = rows.next()? {
-        let Some(url) = row.get_ref(0)?.as_str().ok().and_then(importable) else {
+        let Some(url) = row.get_ref(0)?.as_str().ok().and_then(data::reusable_url) else {
             continue;
         };
         let title = files::clean(row.get_ref(1)?.as_str().unwrap_or(""), 512);
@@ -525,7 +498,7 @@ pub(crate) fn apply_preferences(db: &Store, prefs: &Value) -> Result<usize> {
         }
     }
     if prefs["homepage_is_newtabpage"] != true {
-        if let Some(url) = prefs["homepage"].as_str().and_then(importable) {
+        if let Some(url) = prefs["homepage"].as_str().and_then(data::reusable_url) {
             save("homepage", url.as_str())?;
         }
     }
@@ -556,7 +529,7 @@ pub(crate) fn apply_preferences(db: &Store, prefs: &Value) -> Result<usize> {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|s| s.as_str().and_then(importable))
+                .filter_map(|s| s.as_str().and_then(data::reusable_url))
                 .take(32);
             for (position, url) in urls.enumerate() {
                 db.0.execute(
@@ -706,6 +679,8 @@ mod tests {
            INSERT INTO urls VALUES ('https://first.example','A',13340568000000000),
              ('https://second.example','B',13340568000000001), ('chrome://settings/','No',3),
              ('https://redirect.test/?code=fixture-must-never-be-stored','Callback',5),
+             ('https://www.google.com/sorry/index?continue=fixture-must-never-be-stored','Verification',6),
+             ('https://redirect.test/#/sign-in?ACCESS_TOKEN=fixture-must-never-be-stored','Callback',7),
              ('https://duplicate.test','No',0);",
         )
         .unwrap();

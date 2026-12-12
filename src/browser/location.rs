@@ -262,7 +262,7 @@ impl Browser {
             }
             if let Ok(items) = self.profile.db.pages(list, "", 150) {
                 for (url, title) in items {
-                    if seen.insert(url.clone()) {
+                    if data::reusable_url(&url).is_some() && seen.insert(url.clone()) {
                         let name = format!(
                             "{}    {}",
                             crate::files::clean(&title, 50),

@@ -125,8 +125,7 @@ impl Browser {
                     let now = Instant::now();
                     let tabs = b.tabs.borrow().clone();
                     for tab in tabs {
-                        if tab.activity.elapsed(now, timeout, b.can_unload(&tab))
-                            && crate::session::address(&tab.url()).is_some() {
+                        if tab.activity.elapsed(now, timeout, b.can_unload(&tab)) {
                             b.release_web_view(&tab);
                         }
                     }
