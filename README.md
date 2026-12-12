@@ -44,6 +44,8 @@ Profiles, downloads, the optional keyring and browser defaults live in Ubuntu. T
 
 Open **Settings → Your profiles → Import all profiles**. Bomby creates a separate local profile for each detected Chrome or Chromium profile. Select **Open profile** in the results. Use the profile button beside the main menu to switch later.
 
+Chrome can take time to save its newest visits. If **Waiting for history** appears, close Chrome normally. Bomby continues automatically. Choose **Use saved data** to proceed immediately, or **Cancel** to stop before the import starts. After one minute Bomby tries the saved data even if the other browser still appears open. If a database is locked, check **Show details**, close Chrome and import again. Uncheck **History** in **Import browser data** to skip the wait entirely.
+
 To keep opening your imported profile, click its profile button and select **Use this profile at startup**. This choice applies when launching Bomby and when opening links from other apps. You can also change it in **Settings → Your profiles → Startup profile**. An explicit `--profile NAME` overrides the selection for that launch. Private windows have their own temporary storage.
 
 For more control, choose **Import Chrome** on a new tab or open `bomby://settings/import`. Pick one profile or all profiles, then select which data to bring across. If nothing is detected, **Choose folder** accepts a Chrome user data directory, a `Default` folder or a `Profile 1` folder. This also works for a folder you can access from WSL.
@@ -64,7 +66,7 @@ The importer works in the background. It remembers which profile came from which
 
 ### Pick up new Chrome visits
 
-In an imported profile, choose **Settings → Your profiles → Local history refresh → Refresh now**. To check automatically after that profile’s first regular window opens, turn on **Check when this profile opens**. This option starts off. Private windows skip the check.
+In an imported profile, choose **Settings → Your profiles → Local history refresh → Refresh now**. To check automatically after that profile’s first regular window opens, turn on **Check when this profile opens**. This option starts off. Private windows skip the check. Refresh uses the same one-minute wait when Chrome may still be saving history. Turning off automatic checks during the wait cancels a pending startup refresh.
 
 Refresh reads new visits from the matching local Chrome or Chromium history file. It leaves Chrome unchanged. Clearing history or turning off **Save browsing history** disconnects refresh. If the file has been replaced, import the profile again to reconnect. For a folder outside the detected locations, use **Choose folder** again. Each refresh checks up to 5,000 new entries or about 16 MiB of links and titles. Bomby tells you if more remain.
 
@@ -157,6 +159,8 @@ cargo build --locked --release
 tests/keyring.sh
 tests/smoke.sh /usr/bin/bomby
 tests/desktop.sh /usr/bin/bomby
+tests/desktop.sh /usr/bin/bomby --pending-history
+tests/desktop.sh /usr/bin/bomby --large-import
 tests/appearance.sh /usr/bin/bomby
 tests/cache.sh /usr/bin/bomby
 tests/startup.sh /usr/bin/bomby
@@ -164,6 +168,8 @@ tests/idle.sh /usr/bin/bomby
 ```
 
 The desktop tests use temporary profiles, local fixtures and Xvfb. The keyring test uses a separate D-Bus session and a synthetic login. The cache test checks repeat loads within a window and across restarts. The startup script runs five new processes on one temporary profile. It times Rust main to the first GTK draw callback and samples the main process’s resident memory 300 ms later. This excludes launch overhead before main, page loading and child process memory.
+
+The pending-history test simulates Chrome finishing a write, cancellation, opting out and a stale process marker. It waits through a real one-minute timeout. The large import test times 250,000 synthetic history entries across two profiles and opens a new tab during migration.
 
 To check Wayland separately, install `weston` and `x11-utils` alongside the desktop test packages and run `tests/wayland.sh /usr/bin/bomby`. This opens a nested Wayland desktop on Xvfb with XWayland disabled.
 

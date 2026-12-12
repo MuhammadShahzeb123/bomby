@@ -54,6 +54,7 @@ ROOT #local-page button.action { color: @accent; border-color: @line; }
 ROOT #local-page button.action:hover { background: @tint; border-color: @accent; }
 ROOT #local-page button.primary { background: @action; color: @surface; border-color: @action; }
 ROOT #local-page button.primary:hover { background: @accent; }
+ROOT #local-page button.primary:disabled { background: @field; color: @subtle; border-color: @line; }
 ROOT #local-page button:disabled { color: @disabled; }
 ROOT #local-page switch { background: @disabled; }
 ROOT #local-page switch:checked { background: @accent; }

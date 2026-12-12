@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Run the full suite, or pass --large-import after the path to the executable
-# for a timed migration of 250,000 synthetic visits in two Chrome profiles.
+# Run the full suite, a large migration benchmark, or the real-time test
+# for a Chrome profile with pending writes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 case "${2:-}" in
     "") script=tests/desktop.py ;;
     --large-import) script=tests/large_import.py ;;
-    *) echo "Usage: $0 [executable [--large-import]]" >&2; exit 2 ;;
+    --pending-history) script=tests/pending_history.py ;;
+    *) echo "Usage: $0 [executable [--large-import|--pending-history]]" >&2; exit 2 ;;
 esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

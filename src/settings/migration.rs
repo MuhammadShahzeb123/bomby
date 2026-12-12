@@ -5,12 +5,17 @@ use crate::{
 };
 use std::cell::{Cell, RefCell};
 
+mod wait;
+
 #[derive(Default)]
 struct Job {
     running: Cell<bool>,
     refreshing: Cell<bool>,
+    import_wait: Rc<wait::Pending>,
+    refresh_wait: Rc<wait::Pending>,
     status: RefCell<String>,
     results: RefCell<Vec<Result<Report, String>>>,
+    inputs: RefCell<Vec<glib::WeakRef<gtk::Box>>>,
     listeners: RefCell<Vec<glib::WeakRef<gtk::Box>>>,
 }
 
@@ -55,6 +60,14 @@ fn job(b: &Browser) -> Rc<Job> {
     })
 }
 
+fn import_controls(b: &Rc<Browser>, pane: &gtk::Box) -> gtk::Box {
+    let task = job(b);
+    task.import_wait.bind(pane);
+    let controls = group(pane);
+    task.inputs.borrow_mut().push(controls.downgrade());
+    controls
+}
+
 fn reports(b: &Rc<Browser>, pane: &gtk::Box) {
     let target = gtk::Box::new(Vertical, 10);
     pane.add(&target);
@@ -64,6 +77,13 @@ fn reports(b: &Rc<Browser>, pane: &gtk::Box) {
 }
 
 fn display(b: &Rc<Browser>, task: &Job) {
+    task.inputs.borrow_mut().retain(|weak| {
+        let Some(controls) = weak.upgrade() else {
+            return false;
+        };
+        controls.set_sensitive(!task.running.get());
+        true
+    });
     task.listeners.borrow_mut().retain(|weak| {
         let Some(target) = weak.upgrade() else {
             return false;
@@ -133,6 +153,14 @@ fn start(b: &Rc<Browser>, sources: Vec<Source>, options: Options) {
     let held = b.window.application().unwrap().hold();
     glib::MainContext::default().spawn_local(clone!(@strong b => async move {
         let _hold = held;
+        task.status.borrow_mut().clear();
+        display(&b, &task);
+        if options.history && !task.import_wait.ready(&b, sources.clone(), || true).await {
+            task.running.set(false);
+            task.status.replace("Import cancelled".to_owned());
+            display(&b, &task);
+            return;
+        }
         let mut imported = 0;
         for (index, source) in sources.into_iter().enumerate() {
             let name = source.label();
@@ -182,9 +210,10 @@ fn history_controls(b: &Rc<Browser>, pane: &gtk::Box, sources: &[Source]) {
         return;
     }
     heading(pane, "Local history refresh");
+    job(b).refresh_wait.bind(pane);
     let area = group(pane);
-    if let Some(source) = visits::matching(sources, db) {
-        let control = button(&area, &format!("New visits from {source}"),
+    if let Some(source) = visits::matching(sources, &db.get("import_source", "")) {
+        let control = button(&area, &format!("New visits from {}", source.label()),
             "Add new visits from this computer. Newer visits in Bomby take priority. Nothing is sent back to Chrome.",
             "Refresh now");
         control.connect_clicked(clone!(@weak b => move |btn| refresh_visits(&b,Some(btn))));
@@ -213,8 +242,32 @@ fn refresh_visits(b: &Rc<Browser>, button: Option<&Button>) {
     }
     let control = button.map(|button| button.downgrade());
     let owner = Rc::downgrade(b);
+    let source_key = b.profile.db.get("import_source", "");
+    let link = b.profile.db.get(visits::LINK, "");
     glib::MainContext::default().spawn_local(async move {
-        let result = gio::spawn_blocking(move || visits::refresh(&dir, automatic)).await;
+        let key = source_key.clone();
+        let source =
+            gio::spawn_blocking(move || visits::matching(&chrome::discover(), &key).cloned()).await;
+        let ready = match (owner.upgrade(), source) {
+            (Some(b), Ok(Some(source))) => {
+                let db = &b.profile.db;
+                task.refresh_wait
+                    .ready(&b, vec![source], || {
+                        db.get("import_source", "") == source_key
+                            && db.get(visits::LINK, "") == link
+                            && db.flag("history", true)
+                            && (!automatic || db.flag(visits::AUTO, false))
+                    })
+                    .await
+            }
+            (Some(_), Ok(None)) => true,
+            _ => false,
+        };
+        let result = if ready {
+            Some(gio::spawn_blocking(move || visits::refresh(&dir, automatic)).await)
+        } else {
+            None
+        };
         task.refreshing.set(false);
         if let Some(control) = control.and_then(|button| button.upgrade()) {
             control.set_label("Refresh now");
@@ -223,12 +276,17 @@ fn refresh_visits(b: &Rc<Browser>, button: Option<&Button>) {
         let Some(b) = owner.upgrade().filter(|b| b.window.is_visible()) else {
             return;
         };
+        let Some(result) = result else {
+            return b.notify("History refresh cancelled.");
+        };
         match result {
             Ok(Ok(update)) => {
                 if update.more {
                     b.notify("History updated. Choose Refresh now again for more visits.");
                 } else if update.changed == 0 {
-                    if !automatic {
+                    if update.may_have_pending_visits && !automatic {
+                        b.notify("No new saved visits. Close the other browser and refresh again.");
+                    } else if !automatic {
                         b.notify("History is up to date.");
                     }
                 } else if update.changed == 1 {
@@ -309,7 +367,7 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
     let profiles = chrome::discover();
     history_controls(b, pane, &profiles);
     heading(pane, "Move from Chrome");
-    let source = group(pane);
+    let source = import_controls(b, pane);
     if !profiles.is_empty() {
         let text = match profiles.len() {
             1 => "1 local profile found".to_owned(),
@@ -374,7 +432,7 @@ pub(super) fn import_page(b: &Rc<Browser>, pane: &gtk::Box) {
         return private_message(pane);
     }
     let detected = chrome::discover();
-    let area = group(pane);
+    let area = import_controls(b, pane);
     let source = gtk::ComboBoxText::new();
     if !detected.is_empty() {
         source.append_text(&format!("All local profiles ({})", detected.len()));

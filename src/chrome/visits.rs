@@ -53,15 +53,13 @@ fn open(file: &Path) -> Result<Connection> {
     )?;
     src.busy_timeout(Duration::from_millis(600))?;
     src.execute_batch("PRAGMA query_only=ON;PRAGMA trusted_schema=OFF;BEGIN")?;
-    ensure!(
-        src.query_row(
-            "SELECT 1 FROM sqlite_schema WHERE name='urls' AND type='table'",
-            [],
-            |_| Ok(())
-        )
-        .is_ok(),
-        "No Chrome history table found"
-    );
+    // Keep a lock or I/O error distinct from an unsupported database.
+    let has_urls: bool = src.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='urls' AND type='table')",
+        [],
+        |r| r.get(0),
+    )?;
+    ensure!(has_urls, "No Chrome history table found");
     Ok(src)
 }
 
@@ -138,17 +136,14 @@ pub(super) fn import(db: &Store, file: &Path) -> Result<usize> {
     Ok(count)
 }
 
-pub fn matching(sources: &[Source], db: &Store) -> Option<String> {
-    let key = db.get("import_source", "");
-    sources
-        .iter()
-        .find(|source| source.fingerprint() == key)
-        .map(Source::label)
+pub fn matching<'a>(sources: &'a [Source], key: &str) -> Option<&'a Source> {
+    sources.iter().find(|source| source.fingerprint() == key)
 }
 
 pub struct ResultCount {
     pub changed: usize,
     pub more: bool,
+    pub may_have_pending_visits: bool,
 }
 
 pub fn refresh(dir: &Path, automatic: bool) -> Result<ResultCount> {
@@ -178,22 +173,36 @@ struct Batch {
     cursor: Checkpoint,
     visits: Vec<(String, String, i64)>,
     more: bool,
+    may_have_pending_visits: bool,
 }
 
 impl Batch {
     fn read_from(db: &Store, automatic: bool, sources: &[Source]) -> Result<Self> {
         check(db, automatic)?;
         let key = db.get("import_source", "");
-        let source = sources.iter().find(|s| s.fingerprint() == key).context(
+        let source = matching(sources, &key).context(
             "The original profile was not found. Choose its folder in Import browser data.",
         )?;
         let file = source.dir.join("History");
+        let may_have_pending_visits = source.saving_history();
         let previous = db.get(LINK, "");
         let mut cursor: Checkpoint = serde_json::from_str(&previous)?;
         let mut visits = Vec::new();
         let more = read(&file, &mut cursor, true, |url, title, time| {
             visits.push((url.to_owned(), title.to_owned(), time));
             Ok(())
+        })
+        .map_err(|error| {
+            if matches!(
+                error
+                    .downcast_ref::<rusqlite::Error>()
+                    .and_then(|e| e.sqlite_error_code()),
+                Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+            ) {
+                error.context(format!("Close {} and choose Refresh now.", source.browser))
+            } else {
+                error
+            }
         })?;
 
         Ok(Self {
@@ -204,6 +213,7 @@ impl Batch {
             cursor,
             visits,
             more,
+            may_have_pending_visits,
         })
     }
 
@@ -216,6 +226,7 @@ impl Batch {
             cursor,
             visits,
             more,
+            may_have_pending_visits,
         } = self;
         // Take the destination write lock only after reading the source. If
         // someone cleared history, changed the link or opted out, discard the read.
@@ -234,7 +245,11 @@ impl Batch {
         }
         db.set(LINK, &serde_json::to_string(&cursor)?)?;
         tx.commit()?;
-        Ok(ResultCount { changed, more })
+        Ok(ResultCount {
+            changed,
+            more,
+            may_have_pending_visits,
+        })
     }
 }
 
@@ -300,6 +315,28 @@ mod tests {
         db.remove(History, Some("https://third.example/")).unwrap();
         assert!(fetch(&db, &source, false).unwrap().visits.is_empty());
         assert_eq!(fs::read(source.dir.join("History")).unwrap(), before);
+        fs::remove_dir_all(source.dir).unwrap();
+    }
+
+    #[test]
+    fn a_locked_source_keeps_the_checkpoint_and_explains_how_to_retry() {
+        let (source, chrome, db) = fixture();
+        let previous = db.get(LINK, "");
+        chrome
+            .execute_batch(
+                "BEGIN EXCLUSIVE;
+            INSERT INTO urls VALUES ('https://pending.example/', 'New', 13340568000000009);",
+            )
+            .unwrap();
+        let error = fetch(&db, &source, false).err().unwrap();
+        assert!(error
+            .to_string()
+            .contains("Close Chrome and choose Refresh now"));
+        assert_eq!(db.get(LINK, ""), previous);
+        chrome.execute_batch("COMMIT").unwrap();
+        let update = fetch(&db, &source, false).unwrap().apply(&db).unwrap();
+        assert_eq!(update.changed, 1);
+        assert_ne!(db.get(LINK, ""), previous);
         fs::remove_dir_all(source.dir).unwrap();
     }
 

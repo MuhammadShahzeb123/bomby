@@ -28,6 +28,17 @@ pub struct Source {
 }
 
 impl Source {
+    /// Chromium on Linux may hold back writes even while the SQLite file
+    /// remains readable. The process marker can also be stale. Use its
+    /// presence as a hint only, without reading or following the link.
+    pub fn saving_history(&self) -> bool {
+        files::regular(&self.dir.join("History"))
+            && self
+                .dir
+                .parent()
+                .is_some_and(|p| p.join("SingletonLock").is_symlink())
+    }
+
     pub fn folder(&self) -> &str {
         self.dir
             .file_name()
@@ -554,8 +565,17 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
         }
     }
     if options.history && dir.join("History").exists() {
+        let pending = source.saving_history();
         match section(&db, || visits::import(&db, &dir.join("History"))) {
-            Ok(n) => report.history = n,
+            Ok(n) => {
+                report.history = n;
+                if pending {
+                    report.issues.push(format!(
+                        "Imported saved history. Close {} and refresh history in the imported profile to include any remaining visits.",
+                        source.browser
+                    ));
+                }
+            }
             Err(e) => report.issues.push(format!(
                 "History skipped · {e}. Close {} and import again.",
                 source.browser
@@ -889,6 +909,41 @@ mod tests {
         fs::remove_dir_all(tmp).unwrap();
     }
     #[test]
+    fn open_browser_hint_is_advisory_and_does_not_follow_links() {
+        let (tmp, src, root) = fixture();
+        let marker = src.dir.parent().unwrap().join("SingletonLock");
+        assert!(!src.saving_history());
+        symlink("synthetic-browser-123", &marker).unwrap();
+        assert!(src.saving_history());
+        let saved = migrate(&root, &src, Options::default()).unwrap();
+        assert_eq!(saved.history, 2);
+        assert!(saved
+            .issues
+            .iter()
+            .any(|issue| issue.contains("saved history")));
+        assert_eq!(
+            fs::read_link(&marker).unwrap(),
+            Path::new("synthetic-browser-123")
+        );
+        let no_visits = migrate(
+            &root,
+            &src,
+            Options {
+                history: false,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        assert!(!no_visits
+            .issues
+            .iter()
+            .any(|issue| issue.contains("saved history")));
+        fs::remove_file(src.dir.join("History")).unwrap();
+        assert!(!src.saving_history());
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
     fn locked_history_retains_other_sections_and_allows_retry() {
         let (tmp, src, root) = fixture();
         let guard = Connection::open(src.dir.join("History")).unwrap();
@@ -896,6 +951,7 @@ mod tests {
         let r = migrate(&root, &src, Options::default()).unwrap();
         assert_eq!((r.bookmarks, r.history), (3, 0));
         assert!(r.issues[0].contains("Close Chrome"));
+        assert!(!r.issues[0].contains("No Chrome history table"));
         drop(guard);
         let retry = migrate(&root, &src, Options::default()).unwrap();
         assert_eq!((retry.bookmarks, retry.history), (0, 2));
