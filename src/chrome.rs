@@ -175,6 +175,10 @@ pub struct Report {
 }
 
 fn destination(root: &Path, source: &Source) -> Result<(String, Store)> {
+    // Different windows can launch workers at the same time. Hold the lock
+    // only while finding or reserving a destination and recording its mapping.
+    static ALLOCATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = ALLOCATE.lock().unwrap_or_else(|e| e.into_inner());
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)
@@ -182,18 +186,23 @@ fn destination(root: &Path, source: &Source) -> Result<(String, Store)> {
     let key = source.fingerprint();
     let base = source.slug();
     let mut free = None;
-    // Keep an existing mapping even when a previous name collision disappears.
-    let mut names: Vec<_> = files::subdirs(root)?
-        .into_iter()
-        .filter(|path| {
-            let name = path.file_name().unwrap().to_string_lossy();
-            name == base
-                || name
-                    .strip_prefix(&format!("{base}-"))
-                    .is_some_and(|s| s.parse::<u16>().is_ok())
-        })
-        .collect();
-    names.sort();
+    // A folder selected manually may be labelled Chrome even if discovery
+    // called it Chromium. The canonical source fingerprint identifies it.
+    // Include numbered destinations left by earlier name collisions.
+    let suffix = base.split_once('-').context("Missing profile slug")?.1;
+    let names = files::subdirs(root)?.into_iter().filter(|path| {
+        let Some(name) = path.file_name().and_then(|v| v.to_str()) else {
+            return false;
+        };
+        let Some(("Chrome" | "Chromium", folder)) = name.split_once('-') else {
+            return false;
+        };
+        folder == suffix
+            || folder
+                .strip_prefix(suffix)
+                .and_then(|rest| rest.strip_prefix('-'))
+                .is_some_and(|n| n.parse::<u16>().is_ok())
+    });
     for dir in names {
         if files::regular(&dir.join("browser.sqlite"))
             && Store::read_only(&dir).is_ok_and(|db| db.get("import_source", "") == key)
@@ -525,7 +534,9 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
         ..Report::default()
     };
     let dir = &source.dir;
-    let tx = db.0.unchecked_transaction()?;
+    // Serialize writes before inspecting imported_preferences so that two
+    // concurrent imports never upgrade a stale read transaction.
+    let tx = rusqlite::Transaction::new_unchecked(&db.0, rusqlite::TransactionBehavior::Immediate)?;
     if options.settings
         && !db.flag("imported_preferences", false)
         && dir.join("Preferences").exists()
@@ -711,6 +722,47 @@ mod tests {
         assert!(!dir.join("Cookies").exists());
         fs::remove_dir_all(tmp).unwrap();
     }
+    #[test]
+    fn manual_and_automatic_imports_share_one_destination() {
+        let (tmp, mut source, root) = fixture();
+        source.browser = "Chromium";
+        let initial = migrate(&root, &source, Options::default()).unwrap();
+        let picked = selected(&source.dir).unwrap().remove(0);
+        let repeat = migrate(&root, &picked, Options::default()).unwrap();
+        assert_eq!(repeat.profile, initial.profile);
+        assert_eq!(
+            (repeat.bookmarks, repeat.history, repeat.settings),
+            (0, 0, 0)
+        );
+        assert_eq!(files::subdirs(&root).unwrap().len(), 1);
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
+    #[test]
+    fn concurrent_profile_windows_claim_one_destination() {
+        let (tmp, source, root) = fixture();
+        let start = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..4)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        migrate(&root, &source, Options::default()).unwrap()
+                    })
+                })
+                .collect();
+            let results = jobs
+                .into_iter()
+                .map(|job| job.join().unwrap())
+                .collect::<Vec<_>>();
+            assert!(results.iter().all(|r| r.profile == "Chrome-Default"));
+            assert_eq!(results.iter().map(|r| r.bookmarks).sum::<usize>(), 3);
+            assert_eq!(results.iter().map(|r| r.history).sum::<usize>(), 2);
+        });
+        assert_eq!(files::subdirs(&root).unwrap().len(), 1);
+        fs::remove_dir_all(tmp).unwrap();
+    }
+
     #[test]
     fn separate_account_bookmarks_merge_without_duplicate_links() {
         let (temp, src, dest) = fixture();
