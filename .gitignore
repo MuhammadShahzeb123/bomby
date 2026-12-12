@@ -4,3 +4,5 @@
 .env*
 *.csv
 *.log
+/glass/node_modules/
+/glass/.sources/

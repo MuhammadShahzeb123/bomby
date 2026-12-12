@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run only against a fresh, disposable D-Bus session and a throwaway keyring.
 set -euo pipefail
+unset CHROME_USER_DATA_DIR CHROME_CONFIG_HOME
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"

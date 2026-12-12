@@ -79,13 +79,13 @@ try:
     x("windowsize", "--sync", first, "1240", "820")
     time.sleep(0.5)
     keys("ctrl+comma")
-    focus("Settings")
-    keys("Escape")
+    focus("Settings — Bomby")
+    keys("ctrl+w")
     focus("New tab — Bomby")
-    # Exercise the native customization button and dialog independently of WebKit.
-    x("mousemove", "--window", first, 1196, 780, "click", 1)
-    focus("New tab appearance")
-    keys("Escape")
+    # New tab customization opens the Appearance route inside the window.
+    x("mousemove", "--window", first, 1168, 775, "click", 1)
+    focus("Settings — Bomby")
+    keys("ctrl+w")
     focus("New tab — Bomby")
     extension = {
         "name": "Fixture", "matches": ["http://127.0.0.1/*"], "early": False, "css": [],
@@ -93,16 +93,28 @@ try:
     }
     with sqlite3.connect(base / "Default" / "browser.sqlite") as db:
         db.execute("INSERT INTO extensions VALUES (?,?,1)", ("Fixture", json.dumps(extension)))
-    # Click through the placeholder and submit with the glass arrow.
-    x("mousemove", "--window", first, 230, 482, "click", 1)
+    # Click through the placeholder and submit with the new-tab arrow.
+    x("mousemove", "--window", first, 450, 413, "click", 1)
     x("type", "--delay", "4", root+"/normal")
-    x("mousemove", "--window", first, 652, 482, "click", 1)
+    x("mousemove", "--window", first, 900, 413, "click", 1)
     focus("empty/normal — Bomby")
-    keys("ctrl+d","ctrl+t")
+    keys("ctrl+d")
+    # Hit the actual plus and the close button in the tab strip.
+    x("mousemove", "--window", first, 294, 25, "click", 1)
+    focus("New tab — Bomby")
+    x("mousemove", "--window", first, 481, 27, "click", 1)
+    focus("empty/normal — Bomby")
+    keys("ctrl+t")
     focus("New tab — Bomby")
     keys("ctrl+w")
     focus("empty/normal — Bomby")
-    keys("ctrl+shift+n")
+    keys("ctrl+shift+t")
+    focus("New tab — Bomby")
+    keys("ctrl+1")
+    focus("empty/normal — Bomby")
+    keys("ctrl+9")
+    focus("New tab — Bomby")
+    keys("ctrl+w", "ctrl+shift+n")
     focus("New tab — Bomby Private")
     visit("/private")
     focus("empty/private — Bomby Private")
@@ -114,6 +126,12 @@ try:
     focus("empty/second — Bomby")
     keys("ctrl+shift+w")
     focus("saved/again — Bomby")
+    for shortcut, title in [("ctrl+h", "History"), ("ctrl+shift+o", "Bookmarks"),
+                            ("ctrl+j", "Downloads"), ("ctrl+comma", "Settings")]:
+        keys(shortcut)
+        focus(title+" — Bomby")
+        keys("ctrl+w")
+        focus("saved/again — Bomby")
     visit("/forms")
     focus("Forms passed — Bomby")
     visit("/extension")

@@ -1,0 +1,45 @@
+@import "tailwindcss" source(none);
+@source "./newtab.tsx";
+@source "./.sources/*.tsx";
+@custom-variant dark (&:where(.dark, .dark *));
+
+html, body { height: 100%; background: #10192a; }
+body {
+  overflow: hidden;
+  color: #fff;
+  font-family: "Ubuntu Sans", "Cantarell", system-ui, sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#moon { position: absolute; width: 100%; height: 100%; inset: 0; object-fit: cover; z-index: 0; }
+#root { position: relative; display: flex; align-items: center; height: 100%; }
+main { width: clamp(440px, 46vw, 650px); max-width: 90vw; margin-left: clamp(24px, 8.5vw, 160px); }
+time, .calendar, .tool span { text-shadow: 0 1px 5px rgba(0, 0, 0, .35); }
+time { font-weight: 300; font-size: clamp(80px,9vw,116px); line-height: 1.02; letter-spacing: -.05em; }
+.calendar { font-size: 19px; margin: 8px 0 34px 5px; }
+form { display: grid; grid-template-columns: minmax(0,1fr) 48px; align-items: center; gap: 12px; }
+input { -webkit-user-select: text; user-select: text; }
+.round { padding: 0; width: 48px; height: 48px; }
+.round svg { height: 21px; width: 21px; }
+nav { margin-top: 30px; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; }
+.tool { display: flex; flex-direction: column; align-items: center; gap: 9px; }
+.tool span { font-size: 13px; font-weight: 500; text-align: center; }
+footer { position: fixed; right: 24px; bottom: 20px; }
+@media (max-height: 545px) {
+  time { font-size: 68px; }
+  .calendar { font-size: 16px; margin-bottom: 20px; }
+  nav { margin-top: 22px; }
+}
+@media (max-height: 368px) { time, .calendar { display: none; } }
+@media (max-width: 790px) {
+  main { width: 86vw; margin-inline: auto; }
+  #moon { object-position: 25% 50%; filter: brightness(.8); }
+}
+body[data-dim="true"] #moon { opacity: .63; }
+input::placeholder { color: rgba(243, 248, 255, .87); opacity: 1; }
+.dark [data-glass-host]:not([data-glass-ready]) {
+  background: rgba(171, 201, 246, .13);
+  border: 1px solid rgba(241, 247, 255, .31);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.13), 0 3px 12px rgba(6,19,51,.10);
+}
+.dark button[data-glass-host]:not([data-glass-ready]):hover { background: rgba(171, 201, 246, .23); }

@@ -1,0 +1,317 @@
+//! Native browser pages. Routes are handled by the window, never by scripts
+//! inside a web document.
+mod addons;
+mod library;
+mod migration;
+mod options;
+
+use crate::{browser::Browser, data, dialogs, ui};
+use glib::clone;
+use gtk::{
+    prelude::*,
+    Button, Entry, Label,
+    Orientation::{Horizontal, Vertical},
+};
+use std::rc::Rc;
+
+struct Section {
+    key: &'static str,
+    title: &'static str,
+    glyph: &'static str,
+    terms: &'static str,
+}
+
+const fn section(
+    key: &'static str,
+    title: &'static str,
+    glyph: &'static str,
+    terms: &'static str,
+) -> Section {
+    Section {
+        key,
+        title,
+        glyph,
+        terms,
+    }
+}
+
+const SECTIONS:&[Section]=&[
+    section("profiles","Your profiles","user","Change your name, add a profile or open Google Accounts"),
+    section("import","Import browser data","download","Chrome and Chromium profiles, bookmarks, history, settings, extensions and Google Takeout"),
+    section("autofill","Autofill and passwords","key","Password manager, contact details, passkeys and desktop keyring"),
+    section("privacy","Privacy and security","shield","Clear browsing data, cookies, site permissions, JavaScript, images, tracking prevention and history"),
+    section("performance","Performance","gauge","Memory saver, background tabs, preloading, page cache and smooth scrolling"),
+    section("appearance","Appearance","paint","Color theme, light and dark mode, Liquid Glass, new tab, shortcuts, toolbar, home button and bookmarks bar"),
+    section("search","Search engine","search","Default search provider, Google, DuckDuckGo, Bing, Brave, address suggestions and CAPTCHA help"),
+    section("default","Default browser","window","Use Bomby for web links"),
+    section("startup","On startup","power","Restore tabs, new tab or open specific pages"),
+    section("languages","Languages","globe","Preferred website language and spell checking"),
+    section("downloads","Downloads","download","Download folder, location and prompts"),
+    section("accessibility","Accessibility","access","Default zoom, font size and text-only zoom"),
+    section("system","System","system","Graphics acceleration, hardware, GPU, WebGL and system proxy"),
+    section("reset","Reset settings","reload","Restore original defaults"),
+    section("extensions","Extensions","extensions","Load unpacked, import from Chrome, review access, enable or remove extensions"),
+    section("about","About Bomby","info","Version, WebKitGTK, updates and project information"),
+];
+
+fn head(title: &str, hint: &str) -> (gtk::Box, gtk::SearchEntry) {
+    let line = gtk::Box::new(Horizontal, 18);
+    line.set_widget_name("page-head");
+    let name = gtk::Box::new(Horizontal, 10);
+    name.add(&gtk::Image::from_pixbuf(Some(&crate::home::logo(27))));
+    name.add(&ui::label(title, "page-title"));
+    name.set_width_request(215);
+    line.add(&name);
+    let search = gtk::SearchEntry::new();
+    search.set_placeholder_text(Some(hint));
+    search.set_width_chars(10);
+    search.set_valign(gtk::Align::Center);
+    let slot = gtk::Overlay::new();
+    let spacer = gtk::Box::new(Horizontal, 0);
+    spacer.set_height_request(40);
+    slot.add(&spacer);
+    slot.add_overlay(&search);
+    line.pack_start(&slot, true, true, 0);
+    let sidebar = title == "Settings";
+    line.connect_size_allocate(clone!(@weak search=>move|_,size|{
+        // Keep both edges of the search input aligned with the content column.
+        // An overlay keeps these margins out of the window minimum width.
+        let rail=if sidebar && size.width()>=880 {242}else{0};
+        let gutter=((size.width()-rail-730)/2).max(0);
+        let start=(gutter+rail-254).max(0);
+        let end=(gutter-21).max(0);
+        if search.margin_start()!=start || search.margin_end()!=end{
+            glib::idle_add_local_once(clone!(@weak search=>move||{
+                search.set_margin_start(start);search.set_margin_end(end);
+            }));
+        }
+    }));
+    (line, search)
+}
+fn column(parent: &gtk::Box) -> gtk::Box {
+    let content = gtk::Box::new(Vertical, 16);
+    content.set_widget_name("page-column");
+    content.set_valign(gtk::Align::Start);
+    content.set_margin_top(24);
+    content.set_margin_bottom(42);
+    let scroll = ui::scroll(&content);
+    scroll.set_widget_name("page-scroll");
+    scroll.set_policy(gtk::PolicyType::External, gtk::PolicyType::Automatic);
+    scroll.connect_size_allocate(clone!(@weak content=>move|_,size|{
+        let margin=((size.width()-730)/2).max(18);
+        if content.margin_start()!=margin{
+            glib::idle_add_local_once(clone!(@weak content=>move||{
+                content.set_margin_start(margin);content.set_margin_end(margin);
+            }));
+        }
+    }));
+    parent.pack_start(&scroll, true, true, 0);
+    content
+}
+
+fn link(b: &Rc<Browser>, section: &Section) -> Button {
+    let btn = Button::new();
+    btn.set_tooltip_text(Some(section.title));
+    let line = gtk::Box::new(Horizontal, 15);
+    line.add(&ui::symbol(section.glyph, 18));
+    let title = ui::label(section.title, "nav-text");
+    title.set_no_show_all(true);
+    title.show();
+    line.add(&title);
+    if section.key == "extensions" {
+        line.pack_end(&ui::symbol("external", 15), false, false, 0);
+    }
+    btn.add(&line);
+    let key = section.key;
+    btn.connect_clicked(clone!(@weak b=>move|_|{
+        if key=="extensions"{b.act("extensions");}else{b.show_page(&format!("bomby://settings/{key}"));}
+    }));
+    btn
+}
+fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
+    let sidebar = gtk::Box::new(Vertical, 1);
+    sidebar.set_widget_name("navigation");
+    let mut labels = Vec::new();
+    for section in SECTIONS {
+        if matches!(section.key, "languages" | "extensions") {
+            sidebar.add(&gtk::Separator::new(Horizontal));
+        }
+        let btn = link(b, section);
+        if let Some(line) = btn.child().and_then(|w| w.downcast::<gtk::Box>().ok()) {
+            labels.extend(line.children().into_iter().skip(1));
+        }
+        ui::class(&btn, "selected", section.key == current);
+        sidebar.pack_start(&btn, false, false, 0);
+    }
+    let scroll = ui::scroll(&sidebar);
+    scroll.set_widget_name("side-scroll");
+    scroll.set_width_request(242);
+    parent.pack_start(&scroll, false, false, 0);
+    let small = std::cell::Cell::new(false);
+    parent.connect_size_allocate(clone!(@weak scroll=>move|_,size|{
+        let compact=size.width()<880;
+        if compact!=small.replace(compact){
+            glib::idle_add_local_once(clone!(@weak scroll,@strong labels=> move||{
+                scroll.set_width_request(if compact{68}else{242});
+                for label in &labels{label.set_visible(!compact);}
+                ui::class(&scroll,"condensed",compact);
+            }));
+        }
+    }));
+}
+fn search_results(b: &Rc<Browser>, pane: &gtk::Box, query: &str, current: &str) {
+    ui::clear(pane);
+    let tokens: Vec<_> = query.split_whitespace().map(str::to_lowercase).collect();
+    if tokens.is_empty() {
+        fill(b, pane, current);
+        return;
+    }
+    pane.add(&ui::label("Search results", "section-heading"));
+    let list = group(pane);
+    let mut found = false;
+    for section in SECTIONS {
+        let text = format!("{} {}", section.title, section.terms).to_lowercase();
+        if tokens.iter().all(|word| text.contains(word)) {
+            let btn = link(b, section);
+            if let Some(child) = btn.child() {
+                btn.remove(&child);
+            }
+            let arrow = ui::symbol("right", 17);
+            btn.add(&line(section.title, section.terms, &arrow));
+            btn.style_context().add_class("search-result");
+            list.add(&btn);
+            found = true;
+        }
+    }
+    if !found {
+        list.add(&message(
+            "No matching settings. Try a word like cookies, startup or zoom.",
+        ));
+    }
+    pane.show_all();
+}
+fn fill(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
+    if let Some(section) = SECTIONS.iter().find(|s| s.key == key) {
+        pane.add(&ui::label(section.title, "section-heading"));
+    }
+    match key {
+        "profiles" => migration::profiles(b, pane),
+        "import" => migration::import_page(b, pane),
+        "extensions" => addons::render(b, pane),
+        _ => options::render(b, pane, key),
+    }
+    pane.show_all();
+}
+
+pub fn build(b: &Rc<Browser>, route: &str) -> gtk::Box {
+    let page = gtk::Box::new(Vertical, 0);
+    page.set_widget_name("local-page");
+    if matches!(route, "bookmarks" | "history" | "downloads") {
+        library::render(b, &page, route);
+        return page;
+    }
+    if route == "extensions" {
+        addons::page(b, &page);
+        return page;
+    }
+    let section = route.strip_prefix("settings/").unwrap_or("profiles");
+    let key = SECTIONS
+        .iter()
+        .find(|s| s.key == section)
+        .map(|s| s.key)
+        .unwrap_or("profiles");
+    let (header, search) = head("Settings", "Search settings");
+    page.add(&header);
+    let body = gtk::Box::new(Horizontal, 0);
+    navigation(b, &body, key);
+    let pane = column(&body);
+    fill(b, &pane, key);
+    search.connect_search_changed(clone!(@weak pane,@weak b=>move|entry|{
+        search_results(&b,&pane,&entry.text(),key);
+    }));
+    search.connect_stop_search(|entry| entry.set_text(""));
+    page.pack_start(&body, true, true, 0);
+    page
+}
+fn group(parent: &gtk::Box) -> gtk::Box {
+    let area = gtk::Box::new(Vertical, 0);
+    area.style_context().add_class("group");
+    parent.pack_start(&area, false, false, 0);
+    area
+}
+fn heading(pane: &gtk::Box, name: &str) {
+    pane.add(&ui::label(name, "group-title"));
+}
+fn message(text: &str) -> Label {
+    let label = ui::wrap(text, "message");
+    label.set_margin(18);
+    label
+}
+fn line(title: &str, description: &str, widget: &impl IsA<gtk::Widget>) -> gtk::Box {
+    let row = gtk::Box::new(Horizontal, 14);
+    row.style_context().add_class("setting-row");
+    let copy = gtk::Box::new(Vertical, 3);
+    copy.set_valign(gtk::Align::Center);
+    copy.add(&ui::wrap(title, "setting-label"));
+    if !description.is_empty() {
+        copy.add(&ui::wrap(description, "muted"));
+    }
+    row.pack_start(&copy, true, true, 0);
+    widget.set_valign(gtk::Align::Center);
+    row.pack_end(widget, false, false, 0);
+    row
+}
+fn row(
+    parent: &gtk::Box,
+    title: &str,
+    description: &str,
+    widget: &impl IsA<gtk::Widget>,
+) -> gtk::Box {
+    if !parent.children().is_empty() {
+        parent.add(&gtk::Separator::new(Horizontal));
+    }
+    let item = line(title, description, widget);
+    parent.pack_start(&item, false, false, 0);
+    item
+}
+fn button(parent: &gtk::Box, title: &str, description: &str, action: &str) -> Button {
+    let control = Button::with_label(action);
+    control.style_context().add_class("action");
+    row(parent, title, description, &control);
+    control
+}
+fn toggle(
+    b: &Rc<Browser>,
+    area: &gtk::Box,
+    key: &'static str,
+    title: &str,
+    description: &str,
+    default: bool,
+) {
+    let switch = gtk::Switch::new();
+    switch.set_active(b.profile.db.flag(key, default));
+    switch.set_tooltip_text(Some(title));
+    row(area, title, description, &switch);
+    switch.connect_active_notify(clone!(@weak b=>move|s|b.set(key,if s.is_active(){"1"}else{"0"})));
+}
+fn choice(
+    b: &Rc<Browser>,
+    area: &gtk::Box,
+    key: &'static str,
+    title: &str,
+    default: &str,
+    choices: &[(&str, &str)],
+) -> gtk::ComboBoxText {
+    let combo = gtk::ComboBoxText::new();
+    let value = b.profile.db.get(key, default);
+    for &(id, label) in choices {
+        combo.append(Some(id), label);
+    }
+    if !choices.iter().any(|(id, _)| *id == value) {
+        combo.append(Some(&value), &value);
+    }
+    combo.set_active_id(Some(&value));
+    combo.connect_changed(clone!(@weak b=>move|c|if let Some(id)=c.active_id(){b.set(key,&id);}));
+    row(area, title, "", &combo);
+    combo
+}

@@ -1,68 +1,63 @@
+mod actions;
+mod location;
+mod navigation;
+mod strip;
+mod web;
+
 use crate::{
     data::{self, List},
     dialogs,
     profile::Profile,
-    vault,
+    settings, ui, vault,
 };
 use glib::clone;
 use gtk::{
     prelude::*,
-    ApplicationWindow, Button, Entry, Label, Notebook,
+    ApplicationWindow, Button, Entry, Label,
     Orientation::{Horizontal, Vertical},
 };
 use std::{
     cell::{Cell, RefCell},
-    rc::Rc,
+    rc::{Rc, Weak},
     time::Instant,
 };
-use webkit2gtk::{
-    PolicyDecisionExt, PrintOperationExt, ResponsePolicyDecisionExt, WebInspectorExt, WebView,
-    WebViewExt,
-};
+use webkit2gtk::{WebView, WebViewExt};
+
+use location::Location;
+use strip::{Strip, Tab};
+
+thread_local! {
+    static WINDOWS:RefCell<Vec<Weak<Browser>>>=const {RefCell::new(Vec::new())};
+}
 
 pub struct Browser {
     pub window: ApplicationWindow,
     pub profile: Rc<Profile>,
-    tabs: Notebook,
-    bar: gtk::Box,
-    address: Entry,
-    back: Button,
-    forward: Button,
-    reload: Button,
-    star: Button,
+    strip: Strip,
+    location: Location,
+    stack: gtk::Stack,
+    tabs: RefCell<Vec<Rc<Tab>>>,
     pub notice: Label,
     closed: RefCell<Vec<String>>,
     fullscreen: Cell<bool>,
-}
-fn icon(name: &str, tip: &str, action: &str) -> Button {
-    let b = Button::from_icon_name(Some(name), gtk::IconSize::Menu);
-    b.set_tooltip_text(Some(tip));
-    if !action.is_empty() {
-        b.set_action_name(Some(action));
-    }
-    b
-}
-fn set_icon(button: &Button, name: &str) {
-    button.set_image(Some(&gtk::Image::from_icon_name(
-        Some(name),
-        gtk::IconSize::Menu,
-    )));
-}
-fn view(page: &gtk::Widget) -> Option<WebView> {
-    page.downcast_ref::<gtk::Box>()?
-        .children()
-        .into_iter()
-        .find_map(|child| child.downcast().ok())
-}
-fn title(web: &WebView) -> String {
-    web.title()
-        .filter(|s| !s.trim().is_empty())
-        .or_else(|| web.uri())
-        .unwrap_or_else(|| "New tab".into())
-        .to_string()
+    pub timing: bool,
+    saved: Cell<bool>,
 }
 
 impl Browser {
+    fn windows(profile: &Rc<Profile>) -> Vec<Rc<Self>> {
+        WINDOWS.with(|all| {
+            all.borrow()
+                .iter()
+                .filter_map(Weak::upgrade)
+                .filter(|b| Rc::ptr_eq(&b.profile, profile))
+                .collect()
+        })
+    }
+    pub fn has_windows(profile: &Rc<Profile>) -> bool {
+        !Self::windows(profile).is_empty()
+    }
+
     pub fn open(
         app: &gtk::Application,
         profile: Rc<Profile>,
@@ -70,118 +65,70 @@ impl Browser {
         timing: Option<Instant>,
     ) {
         let window = ApplicationWindow::new(app);
-        window.set_default_size(1240, 820);
+        let area = gtk::gdk::Display::default()
+            .and_then(|d| d.primary_monitor().or_else(|| d.monitor(0)))
+            .map(|m| m.workarea());
+        let (w, h) = area
+            .map(|r| ((r.width() - 28).min(1240), (r.height() - 80).min(780)))
+            .unwrap_or((1240, 760));
+        window.set_default_size(w, h);
         window.set_icon(Some(&crate::home::logo(48)));
+        window.style_context().add_class("bomby");
+        let strip = Strip::new(&window);
+        let location = Location::new();
         let layout = gtk::Box::new(Vertical, 0);
-        let bar = gtk::Box::new(Horizontal, 4);
-        bar.set_widget_name("bar");
-        let back = icon("go-previous-symbolic", "Back  ·  Alt+Left", "win.back");
-        let forward = icon("go-next-symbolic", "Forward  ·  Alt+Right", "win.forward");
-        let reload = icon(
-            "view-refresh-symbolic",
-            "Reload or stop  ·  Ctrl+R",
-            "win.reload",
-        );
-        let address = Entry::new();
-        address.set_width_chars(12);
-        address.set_tooltip_text(Some("Search or enter an address  ·  Ctrl+L"));
-        address.set_input_purpose(gtk::InputPurpose::Url);
-        let star = icon(
-            "non-starred-symbolic",
-            "Bookmark this page  ·  Ctrl+D",
-            "win.star",
-        );
-        let account = Button::with_label(if profile.private() {
-            "Private"
-        } else {
-            &profile.name[..1]
-        });
-        account.set_widget_name("profile");
-        if profile.private() {
-            account.style_context().add_class("private");
-        }
-        account.set_action_name(Some("win.profiles"));
-        account.set_tooltip_text(Some(&format!("Switch profile · {}", profile.name)));
-        let menu = gtk::MenuButton::new();
-        menu.set_image(Some(&gtk::Image::from_icon_name(
-            Some("open-menu-symbolic"),
-            gtk::IconSize::Menu,
-        )));
-        menu.set_tooltip_text(Some("Bomby menu"));
-        for b in [&back, &forward, &reload] {
-            bar.add(b);
-        }
-        bar.pack_start(
-            &crate::home::hinted(&address, "Search or enter an address", 46),
-            true,
-            true,
-            4,
-        );
-        bar.add(&star);
-        bar.add(&icon(
-            "document-open-recent-symbolic",
-            "History  ·  Ctrl+H",
-            "win.history",
-        ));
-        bar.add(&icon(
-            "application-x-addon-symbolic",
-            "Extensions",
-            "win.extensions",
-        ));
-        bar.add(&gtk::Separator::new(Vertical));
-        bar.add(&account);
-        bar.add(&menu);
-        let tabs = Notebook::new();
-        tabs.set_widget_name("tabs");
-        tabs.set_scrollable(true);
-        let brand = Button::new();
-        brand.set_image(Some(&gtk::Image::from_pixbuf(Some(&crate::home::logo(24)))));
-        brand.set_action_name(Some("win.bookmarks"));
-        brand.set_tooltip_text(Some("Bomby  ·  Bookmarks"));
-        tabs.set_action_widget(&brand, gtk::PackType::Start);
-        brand.show_all();
-        let plus = icon("list-add-symbolic", "New tab  ·  Ctrl+T", "win.new");
-        tabs.set_action_widget(&plus, gtk::PackType::End);
-        plus.show();
-        let notice = Label::new(None);
-        notice.set_widget_name("notice");
+        let stack = gtk::Stack::new();
+        stack.set_homogeneous(false);
+        let overlay = gtk::Overlay::new();
+        let notice = ui::label("", "toast");
+        notice.set_halign(gtk::Align::Center);
+        notice.set_valign(gtk::Align::End);
+        notice.set_max_width_chars(72);
+        notice.set_line_wrap(true);
+        notice.set_line_wrap_mode(gtk::pango::WrapMode::WordChar);
         notice.set_no_show_all(true);
-        notice.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        bar.show_all();
-        layout.pack_start(&notice, false, false, 0);
-        layout.pack_start(&tabs, true, true, 0);
+        overlay.add(&stack);
+        overlay.add_overlay(&notice);
+        overlay.set_overlay_pass_through(&notice, true);
+        layout.pack_start(&location.bar, false, false, 0);
+        layout.pack_start(&location.bookmarks, false, false, 0);
+        layout.pack_start(&location.challenge, false, false, 0);
+        layout.pack_start(&overlay, true, true, 0);
         window.add(&layout);
         let b = Rc::new(Self {
             window,
             profile,
-            tabs,
-            bar,
-            address,
-            back,
-            forward,
-            reload,
-            star,
+            strip,
+            location,
+            stack,
             notice,
+            tabs: Default::default(),
             closed: Default::default(),
             fullscreen: Cell::new(false),
+            timing: timing.is_some(),
+            saved: Cell::new(false),
         });
+        WINDOWS.with(|all| all.borrow_mut().push(Rc::downgrade(&b)));
         let hold = RefCell::new(Some(b.clone()));
+        b.window.connect_delete_event(
+            clone!(@weak b => @default-return glib::Propagation::Proceed, move|_,_|{
+                b.save_session();
+                glib::Propagation::Proceed
+            }),
+        );
         b.window.connect_destroy(move |_| {
-            hold.borrow_mut().take();
+            if let Some(b) = hold.borrow_mut().take() {
+                b.save_session();
+                WINDOWS.with(|all| {
+                    all.borrow_mut()
+                        .retain(|w| w.upgrade().is_some_and(|other| !Rc::ptr_eq(&b, &other)))
+                });
+            }
         });
-        b.actions(app, &menu);
-        b.address
-            .connect_activate(clone!(@weak b => move|entry| b.navigate(&entry.text())));
-        b.tabs
-            .connect_switch_page(clone!(@weak b => move|_,page,_| {
-                // A shared toolbar stays directly beneath the draggable notebook tabs.
-                if let Some(old)=b.bar.parent().and_then(|p|p.downcast::<gtk::Box>().ok()){old.remove(&b.bar);}
-                if let Some(dest)=page.downcast_ref::<gtk::Box>(){
-                    dest.pack_start(&b.bar,false,false,0);
-                    dest.reorder_child(&b.bar,0);
-                }
-                b.update(view(page).as_ref());
-            }));
+        b.actions(app);
+        b.bind_location();
+        b.bind_strip();
+        b.preferences(None);
         if let Some(start) = timing {
             let first = Cell::new(true);
             b.window.connect_draw(move |_, _| {
@@ -197,16 +144,41 @@ impl Browser {
         if urls.is_empty() {
             b.new_tab(None);
         } else {
-            for url in urls {
-                b.new_tab(Some(&url));
+            for (index, url) in urls.into_iter().enumerate() {
+                if index == 0 {
+                    b.new_tab(Some(&url));
+                } else {
+                    b.background(&url);
+                }
             }
         }
         b.window.show_all();
-        if b.current().is_none() {
-            b.address.grab_focus();
+        if b.current().is_none() && b.active().is_some_and(|t| t.is_new()) {
+            b.location.address.grab_focus();
         }
         if b.profile.db.flag("preload", false) {
-            glib::idle_add_local_once(clone!(@weak b => move ||{b.profile.engine();}));
+            glib::idle_add_local_once(clone!(@weak b =>move||{b.profile.engine();}));
+        }
+    }
+
+    fn save_session(&self) {
+        if self.saved.replace(true)
+            || self.profile.private()
+            || !self.profile.db.flag("history", true)
+            || self.profile.db.get("startup", "new") != "restore"
+        {
+            return;
+        }
+        let urls: Vec<String> = self
+            .tabs
+            .borrow()
+            .iter()
+            .map(|t| t.url())
+            .filter(|url| data::web_url(url).is_some())
+            .take(50)
+            .collect();
+        if let Ok(value) = serde_json::to_string(&urls) {
+            let _ = self.profile.db.set("session", &value);
         }
     }
     pub fn notify(&self, text: &str) {
@@ -220,376 +192,208 @@ impl Browser {
             }
         });
     }
-    fn actions(self: &Rc<Self>, app: &gtk::Application, menu: &gtk::MenuButton) {
-        let model = gio::Menu::new();
-        let mut section = gio::Menu::new();
-        for (name, label, key) in [
-            ("new", "New tab", "<Control>t"),
-            ("window", "New window", "<Control>n"),
-            ("private", "New private window", "<Control><Shift>n"),
-            ("restore", "Reopen closed tab", "<Control><Shift>t"),
-            ("separator", "", ""),
-            ("bookmarks", "Bookmarks", "<Control><Shift>o"),
-            ("history", "History", "<Control>h"),
-            ("import", "Import browser data…", ""),
-            ("google", "Sign in on Google…", ""),
-            ("vault", "Password manager…", ""),
-            ("contact", "Contact autofill…", ""),
-            ("extensions", "Extensions…", ""),
-            ("separator", "", ""),
-            ("find", "Find in page…", "<Control>f"),
-            ("print", "Print…", "<Control>p"),
-            ("zoom-in", "Zoom in", "<Control>plus"),
-            ("zoom-out", "Zoom out", "<Control>minus"),
-            ("zoom-reset", "Actual size", "<Control>0"),
-            ("mute", "Toggle tab audio", "<Control>m"),
-            ("fullscreen", "Full screen", "F11"),
-            ("inspect", "Developer tools", "F12"),
-            ("separator", "", ""),
-            ("settings", "Settings…", "<Control>comma"),
-            ("close", "Close tab", "<Control>w"),
-            ("close-window", "Close window", "<Control><Shift>w"),
-            ("focus", "", "<Control>l"),
-            ("star", "", "<Control>d"),
-            ("back", "", "<Alt>Left"),
-            ("forward", "", "<Alt>Right"),
-            ("reload", "", "<Control>r"),
-            ("refresh", "", "F5"),
-            ("force", "", "<Control><Shift>r"),
-            ("stop", "", "Escape"),
-            ("profiles", "", ""),
-            ("next", "", "<Control>Tab"),
-            ("prev", "", "<Control><Shift>Tab"),
-            ("plus", "", "<Control>equal"),
-        ] {
-            if name == "separator" {
-                model.append_section(None, &section);
-                section = gio::Menu::new();
-                continue;
-            }
-            let action = gio::SimpleAction::new(name, None);
-            action.connect_activate(clone!(@weak self as b => move|_,_| b.act(name)));
-            self.window.add_action(&action);
-            let id = format!("win.{name}");
-            if !key.is_empty() {
-                app.set_accels_for_action(&id, &[key]);
-            }
-            if !label.is_empty() {
-                section.append(Some(label), Some(&id));
-            }
+    pub fn set(self: &Rc<Self>, key: &str, value: &str) {
+        if let Err(e) = self.profile.db.set(key, value) {
+            return self.notify(&e.to_string());
         }
-        model.append_section(None, &section);
-        menu.set_menu_model(Some(&model));
+        if key == "history" && value == "0" || key == "startup" && value != "restore" {
+            let _ = self.profile.db.set("session", "[]");
+        }
+        self.changed(key);
     }
-    fn act(self: &Rc<Self>, name: &str) {
-        let app = self.window.application().unwrap();
-        match name {
-            "new" => self.new_tab(None),
-            "window" => Self::open(&app, self.profile.clone(), vec![], None),
-            "private" => Self::open(&app, Profile::open("Private", true).unwrap(), vec![], None),
-            "close-window" => self.window.close(),
-            "close" => {
-                if let Some(page) = self.tabs.nth_page(self.tabs.current_page()) {
-                    self.close(&page)
-                }
-            }
-            "next" | "prev" => {
-                let n = self.tabs.n_pages();
-                if n > 0 {
-                    let i = self.tabs.current_page().unwrap_or(0);
-                    self.tabs
-                        .set_current_page(Some((i + if name == "next" { 1 } else { n - 1 }) % n));
-                }
-            }
-            "restore" => {
-                if let Some(url) = self.closed.borrow_mut().pop() {
-                    self.new_tab(Some(&url))
-                }
-            }
-            "focus" => {
-                self.address.grab_focus();
-                self.address.select_region(0, -1)
-            }
-            "fullscreen" => {
-                if self.fullscreen.replace(!self.fullscreen.get()) {
-                    self.window.unfullscreen()
-                } else {
-                    self.window.fullscreen()
-                }
-            }
-            "profiles" => dialogs::profiles(self),
-            "bookmarks" => dialogs::library(self, List::Bookmarks),
-            "history" => dialogs::library(self, List::History),
-            "settings" => dialogs::settings(self),
-            "import" => dialogs::import(self),
-            "extensions" => dialogs::extensions(self),
-            "vault" => vault::open(self, false),
-            "contact" => vault::open(self, true),
-            "google" => self.new_tab(Some("https://accounts.google.com/")),
-            _ => {
-                if let Some(web) = self.current() {
-                    match name {
-                        "back" => web.go_back(),
-                        "forward" => web.go_forward(),
-                        "reload" | "refresh" => {
-                            if web.is_loading() {
-                                web.stop_loading()
-                            } else {
-                                web.reload()
-                            }
-                        }
-                        "stop" => {
-                            web.stop_loading();
-                            self.update(Some(&web));
-                            web.grab_focus();
-                        }
-                        "force" => web.reload_bypass_cache(),
-                        "zoom-in" | "plus" => web.set_zoom_level((web.zoom_level() + 0.1).min(5.)),
-                        "zoom-out" => web.set_zoom_level((web.zoom_level() - 0.1).max(0.3)),
-                        "zoom-reset" => web.set_zoom_level(1.0),
-                        "mute" => web.set_is_muted(!web.is_muted()),
-                        "print" => {
-                            webkit2gtk::PrintOperation::new(&web).run_dialog(Some(&self.window));
-                        }
-                        "inspect" => {
-                            if let Some(inspector) = web.inspector() {
-                                inspector.show()
-                            }
-                        }
-                        "star" => {
-                            if let Some(uri) = web.uri() {
-                                let db = &self.profile.db;
-                                let result = if db.contains(List::Bookmarks, &uri) {
-                                    db.remove(List::Bookmarks, Some(&uri))
-                                } else {
-                                    db.save(List::Bookmarks, &uri, &title(&web))
-                                };
-                                if let Err(e) = result {
-                                    self.notify(&e.to_string())
-                                }
-                                self.update(Some(&web));
-                            }
-                        }
-                        "find" => {
-                            if let Some(controller) = web.find_controller() {
-                                dialogs::find(self, controller)
-                            }
-                        }
-                        _ => {}
+    pub fn changed(self: &Rc<Self>, key: &str) {
+        if matches!(
+            key,
+            "js" | "images"
+                | "gpu"
+                | "webgl"
+                | "compact"
+                | "gesture"
+                | "smooth"
+                | "third"
+                | "itp"
+                | "spell"
+                | "minimum_font"
+                | "font"
+                | "text_only"
+                | "language"
+                | "reset"
+        ) {
+            self.profile.refresh();
+        }
+        for window in Self::windows(&self.profile) {
+            window.preferences(Some(key));
+        }
+    }
+    fn preferences(self: &Rc<Self>, key: Option<&str>) {
+        let db = &self.profile.db;
+        let theme = db.get("theme", "system");
+        let system_dark = gtk::Settings::default().is_some_and(|s| {
+            s.is_gtk_application_prefer_dark_theme()
+                || s.gtk_theme_name()
+                    .is_some_and(|name| name.to_lowercase().contains("dark"))
+        });
+        let dark = self.profile.private() || theme == "dark" || (theme == "system" && system_dark);
+        ui::class(&self.window, "dark", dark);
+        ui::class(&self.window, "private", self.profile.private());
+        self.location.profile(&self.profile);
+        self.location.home.set_visible(db.flag("show_home", true));
+        self.strip.search.set_visible(db.flag("tab_search", true));
+        self.location
+            .extensions
+            .set_visible(db.flag("extension_button", true));
+        self.location
+            .downloads
+            .set_visible(db.flag("download_button", true));
+        self.location.hint.set_text(&format!(
+            "Search {} or type an address",
+            db.get("search", "Google")
+        ));
+        if key.is_none() || matches!(key, Some("bookmarks_bar" | "bookmarks" | "reset")) {
+            self.bookmark_bar();
+        }
+        if let Some(key) = key {
+            let tabs = self.tabs.borrow().clone();
+            for tab in tabs {
+                if matches!(key, "zoom" | "reset") {
+                    if let Some(web) = tab.web() {
+                        web.set_zoom_level(self.profile.zoom());
                     }
                 }
-            }
-        }
-    }
-    pub fn current(&self) -> Option<WebView> {
-        view(&self.tabs.nth_page(self.tabs.current_page())?)
-    }
-    pub fn refresh(&self) {
-        self.update(self.current().as_ref());
-    }
-    fn update(&self, web: Option<&WebView>) {
-        let uri = web.and_then(|w| w.uri()).unwrap_or_default();
-        let title = web.map(title).unwrap_or_else(|| "New tab".into());
-        self.window.set_title(&format!(
-            "{} — Bomby{}",
-            title,
-            if self.profile.private() {
-                " Private"
-            } else {
-                ""
-            }
-        ));
-        self.address.set_text(&uri);
-        self.address.set_icon_from_icon_name(
-            gtk::EntryIconPosition::Primary,
-            Some(
-                if web.is_some_and(|w| w.tls_info().is_some_and(|(_, flags)| flags.is_empty()))
-                    && uri.starts_with("https://")
+                if tab.is_new()
+                    && matches!(
+                        key,
+                        "theme"
+                            | "start_design"
+                            | "search"
+                            | "tools"
+                            | "time"
+                            | "twelve"
+                            | "dim"
+                            | "gpu"
+                            | "webgl"
+                            | "reset"
+                    )
                 {
-                    "channel-secure-symbolic"
-                } else if uri.is_empty() {
-                    "edit-find-symbolic"
-                } else {
-                    "dialog-warning-symbolic"
-                },
-            ),
-        );
-        self.back
-            .set_sensitive(web.is_some_and(|w| w.can_go_back()));
-        self.forward
-            .set_sensitive(web.is_some_and(|w| w.can_go_forward()));
-        self.star.set_sensitive(data::web_url(&uri).is_some());
-        set_icon(
-            &self.star,
-            if self.profile.db.contains(List::Bookmarks, &uri) {
-                "starred-symbolic"
-            } else {
-                "non-starred-symbolic"
-            },
-        );
-        self.reload.set_sensitive(web.is_some());
-        self.progress(web);
-    }
-    fn progress(&self, web: Option<&WebView>) {
-        let loading = web.filter(|w| w.is_loading());
-        if loading.is_some() {
-            self.address.style_context().add_class("loading");
-        } else {
-            self.address.style_context().remove_class("loading");
-        }
-        self.address.set_progress_fraction(
-            loading
-                .map(|w| w.estimated_load_progress())
-                .unwrap_or_default(),
-        );
-        set_icon(
-            &self.reload,
-            if loading.is_some() {
-                "process-stop-symbolic"
-            } else {
-                "view-refresh-symbolic"
-            },
-        );
-    }
-    fn close(&self, page: &gtk::Widget) {
-        if let Some(i) = self.tabs.page_num(page) {
-            if let Some(url) = view(page)
-                .and_then(|v| v.uri())
-                .and_then(|s| data::web_url(&s))
-            {
-                let mut closed = self.closed.borrow_mut();
-                if closed.len() >= 25 {
-                    closed.remove(0);
+                    self.render_local(&tab, "newtab");
                 }
-                closed.push(url.into());
-            }
-            self.tabs.remove_page(Some(i));
-            if self.tabs.n_pages() == 0 {
-                self.window.close();
             }
         }
+        self.refresh();
     }
-    fn page(self: &Rc<Self>) -> gtk::Box {
-        let page = gtk::Box::new(Vertical, 0);
-        let tag = gtk::Box::new(Horizontal, 8);
-        let label = Label::new(Some("New tab"));
-        label.set_width_chars(17);
-        label.set_xalign(0.);
-        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        let close = icon("window-close-symbolic", "Close tab", "");
-        close.connect_clicked(
-            clone!(@weak self as b,@weak page => move |_|b.close(page.upcast_ref())),
-        );
-        tag.add(&gtk::Image::from_icon_name(
-            Some("tab-new-symbolic"),
-            gtk::IconSize::Menu,
-        ));
-        tag.add(&label);
-        tag.add(&close);
-        tag.show_all();
-        page.show();
-        let i = self.tabs.append_page(&page, Some(&tag));
-        self.tabs.set_tab_reorderable(&page, true);
-        self.tabs.set_current_page(Some(i));
-        page
-    }
-    pub fn new_tab(self: &Rc<Self>, url: Option<&str>) {
-        let page = self.page();
-        if let Some(url) = url {
-            self.navigate(url)
-        } else {
-            page.pack_start(&crate::home::build(self), true, true, 0);
-            page.show_all();
-            self.address.grab_focus();
-        }
-    }
-    pub fn navigate(self: &Rc<Self>, input: &str) {
-        match data::resolve(input, &self.profile.db.get("search", "Google")) {
-            Ok(url) => {
-                let Some(page) = self
-                    .tabs
-                    .nth_page(self.tabs.current_page())
-                    .and_then(|p| p.downcast::<gtk::Box>().ok())
-                else {
-                    return;
-                };
-                let web = self.current().unwrap_or_else(|| self.attach(&page, None));
-                web.load_uri(&url);
-                web.grab_focus();
-            }
+    pub fn open_profile(self: &Rc<Self>, name: &str) {
+        match Profile::open(name, false) {
+            Ok(profile) => Self::open(
+                &self.window.application().unwrap(),
+                profile.clone(),
+                if Self::has_windows(&profile) {
+                    vec![]
+                } else {
+                    profile.startup()
+                },
+                None,
+            ),
             Err(e) => self.notify(&e.to_string()),
         }
     }
-    fn attach(self: &Rc<Self>, page: &gtk::Box, related: Option<&WebView>) -> WebView {
-        for child in page.children() {
-            if child != self.bar {
-                page.remove(&child);
-            }
-        }
-        let engine = self.profile.engine();
-        let builder = WebView::builder()
-            .settings(&engine.settings)
-            .user_content_manager(&engine.content);
-        let web = if let Some(parent) = related {
-            builder.related_view(parent)
+    pub fn current(&self) -> Option<WebView> {
+        self.active()?.web()
+    }
+
+    pub fn new_tab(self: &Rc<Self>, url: Option<&str>) {
+        let tab = self.add_tab(None);
+        self.render(&tab, url.unwrap_or("bomby://newtab"));
+        self.activate(&tab);
+    }
+    fn background(self: &Rc<Self>, url: &str) {
+        let tab = self.add_tab(None);
+        if data::web_url(url).is_some() && self.profile.db.flag("lazy_tabs", true) {
+            tab.pending.replace(Some(url.to_owned()));
+            tab.set_title(
+                data::web_url(url)
+                    .and_then(|u| u.host_str().map(String::from))
+                    .as_deref()
+                    .unwrap_or("New tab"),
+            );
+            tab.icon("globe");
         } else {
-            builder.web_context(&engine.context)
+            self.render(&tab, url);
         }
-        .build();
-        page.pack_start(&web, true, true, 0);
-        let tag = self
+    }
+    pub fn show_page(self: &Rc<Self>, route: &str) {
+        let Some(key) = data::internal(route) else {
+            return;
+        };
+        let base = key.split('/').next().unwrap();
+        let existing = self
             .tabs
-            .tab_label(page)
-            .unwrap()
-            .downcast::<gtk::Box>()
-            .unwrap();
-        let glyph = tag.children()[0].clone().downcast::<gtk::Image>().unwrap();
-        glyph.set_from_icon_name(Some("web-browser-symbolic"), gtk::IconSize::Menu);
-        let label = tag.children()[1].clone().downcast::<Label>().unwrap();
-        web.connect_title_notify(clone!(@weak self as b,@weak label => move|w|{
-            label.set_text(&title(w));
-            if !b.profile.private() && b.profile.db.flag("history",true) && !w.is_loading(){
-                if let Some(url)=w.uri(){
-                    if let Err(e)=b.profile.db.0.execute("UPDATE pages SET title=? WHERE list='History' AND url=?",[title(w),url.to_string()]){b.notify(&e.to_string());}
-                }
+            .borrow()
+            .iter()
+            .find(|t| t.local.borrow().split('/').next() == Some(base))
+            .cloned();
+        if let Some(tab) = existing {
+            if *tab.local.borrow() != key
+                || matches!(key, "history" | "bookmarks" | "downloads" | "extensions")
+            {
+                tab.trail.navigate(&tab, route);
+                self.render_local(&tab, key);
             }
-            if b.current().as_ref()==Some(w){b.window.set_title(&format!("{} — Bomby{}",title(w),if b.profile.private(){" Private"}else{""}));}
-        }));
-        web.connect_uri_notify(
-            clone!(@weak self as b => move|w|if b.current().as_ref()==Some(w){b.update(Some(w))}),
-        );
-        web.connect_estimated_load_progress_notify(
-            clone!(@weak self as b =>move|w|if b.current().as_ref()==Some(w){b.progress(Some(w))}),
-        );
-        web.connect_load_changed(clone!(@weak self as b,@weak label => move|w,event|{
-            if event==webkit2gtk::LoadEvent::Finished{
-                label.set_text(&title(w));
-                if !b.profile.private() && b.profile.db.flag("history",true){
-                    if let Some(url)=w.uri().filter(|u|data::web_url(u).is_some()){
-                        if let Err(e)=b.profile.db.save(List::History,&url,&title(w)){b.notify(&e.to_string())}
-                    }
-                }
+            self.activate(&tab);
+        } else {
+            self.new_tab(Some(route));
+        }
+    }
+    pub fn navigate(self: &Rc<Self>, input: &str) {
+        if let Some(tab) = self.active() {
+            self.render(&tab, input);
+            if tab.is_new() {
+                self.location.address.grab_focus();
+            } else if let Some(web) = tab.web() {
+                web.grab_focus();
             }
-            if b.current().as_ref()==Some(w) && !b.address.has_focus(){b.update(Some(w))}
-        }));
-        web.connect_decide_policy(|_, decision, _| {
-            if let Some(response) = decision.downcast_ref::<webkit2gtk::ResponsePolicyDecision>() {
-                if !response.is_mime_type_supported() {
-                    decision.download();
-                    return true;
-                }
-            }
-            false
-        });
-        web.connect_create(
-            clone!(@weak self as b => @default-return None,move|parent,action|{
-                if !action.is_user_gesture(){return None}
-                let page=b.page();
-                Some(b.attach(&page,Some(parent)).upcast())
-            }),
-        );
-        web.connect_close(clone!(@weak self as b,@weak page =>move|_|b.close(page.upcast_ref())));
-        web.show();
-        web
+        }
+    }
+    fn render(self: &Rc<Self>, tab: &Rc<Tab>, input: &str) {
+        let url = match data::resolve(input, &self.profile.db.get("search", "Google")) {
+            Ok(url) => url,
+            Err(e) => return self.notify(&e.to_string()),
+        };
+        tab.trail.navigate(tab, &url);
+        if let Some(route) = data::internal(&url) {
+            self.render_local(tab, route);
+        } else {
+            let web = tab.web().unwrap_or_else(|| self.attach(tab, None));
+            tab.failed.set(false);
+            web.load_uri(&url);
+        }
+        if self.is_active(tab) {
+            self.sync_location(true);
+        }
+    }
+
+    fn render_local(self: &Rc<Self>, tab: &Rc<Tab>, route: &str) {
+        tab.reset();
+        tab.local.replace(route.to_owned());
+        let (title, glyph) = match route.split('/').next().unwrap() {
+            "newtab" => ("New tab", "newtab"),
+            "bookmarks" => ("Bookmarks", "bookmark"),
+            "history" => ("History", "history"),
+            "downloads" => ("Downloads", "download"),
+            "extensions" => ("Extensions", "extensions"),
+            _ => ("Settings", "settings"),
+        };
+        tab.set_title(title);
+        tab.icon(glyph);
+        if route == "newtab" {
+            tab.body
+                .pack_start(&crate::home::build(self), true, true, 0);
+        } else {
+            let page = settings::build(self, route);
+            tab.body.pack_start(&page, true, true, 0);
+        }
+        tab.body.show_all();
+        if self.is_active(tab) {
+            self.sync_location(true);
+        }
     }
 }

@@ -1,0 +1,61 @@
+ROOT { background: @surface; color: @ink; }
+ROOT #strip, ROOT #strip viewport { background: @frame; color: @text; }
+ROOT #tab-search { background: @tint; }
+ROOT button:hover, ROOT #strip button.icon:hover, ROOT #strip #tab-search:hover, ROOT #omnibox button:hover {
+    background-color: @hover;
+}
+ROOT button:active, ROOT #strip button.icon:active { background-color: @press; }
+ROOT button:focus { outline-color: @accent; }
+ROOT .tab:hover { background: @hover; }
+ROOT #strip .tab.active { background: @surface; color: @ink; }
+ROOT .tab .select:hover, ROOT .tab .select:active { background: transparent; }
+ROOT #bar, ROOT #bookmarks-bar { background-color: @surface; color: @text; border-color: @line; }
+ROOT #omnibox { background: @field; color: @ink; }
+ROOT #omnibox.focused { border-color: @accent; background: @surface; }
+ROOT #omnibox #site-info { background: @surface; color: @text; }
+ROOT #omnibox .marked, ROOT #omnibox.focused #site-info, ROOT #tab-search { color: @accent; }
+ROOT #omnibox entry { caret-color: @accent; }
+ROOT #profile { background: @avatar; color: white; }
+ROOT #profile:hover { box-shadow: 0 0 0 3px @tint; }
+ROOT #bar separator, ROOT #loading progress { background-color: @line; }
+ROOT #loading progress { background-color: @accent; }
+ROOT button:disabled { color: @disabled; }
+ROOT .muted, ROOT .hint { color: @subtle; }
+ROOT #challenge { background: @tint; }
+ROOT #challenge button { color: @accent; }
+ROOT .toast { background: @ink; color: @surface; }
+ROOT #start #search {
+    background: @surface; color: @text; border-color: @line;
+    box-shadow: 0 2px 6px rgba(28,49,81,.08), 0 7px 25px rgba(28,49,81,.06);
+}
+ROOT #start #search.focused { border-color: @accent; box-shadow: 0 0 0 3px @tint; }
+ROOT #start #search-provider { background: @field; color: @text; }
+ROOT #start #search-provider:hover { background: @tint; color: @accent; }
+ROOT #start #go { background: @action; color: @surface; }
+ROOT #start #go:hover { background: @accent; }
+ROOT #start .bubble { background: @field; color: @text; }
+ROOT #start button.shortcut:hover .bubble { background: @surface; color: @accent; }
+ROOT #start #customize { color: @accent; background: @surface; box-shadow: 0 2px 7px rgba(30,46,74,.12); }
+ROOT #start #customize:hover { background: @tint; }
+ROOT #local-page, ROOT #page-scroll viewport, ROOT #side-scroll viewport { background: @paper; color: @ink; }
+ROOT #local-page #page-head { background: @surface; color: @ink; border-color: @line; }
+ROOT #local-page entry, ROOT #local-page spinbutton, ROOT #local-page combobox button { background: @surface; border-color: @line; color: @text; }
+ROOT #local-page #page-head entry { background: @field; border-color: transparent; }
+ROOT #local-page #page-head entry:focus, ROOT #local-page entry:focus {
+    background: @surface; border-color: @accent; box-shadow: 0 0 0 1px @accent;
+}
+ROOT #local-page entry image, ROOT #local-page entry placeholder { color: @subtle; }
+ROOT #local-page button { color: @text; }
+ROOT #local-page #navigation .selected { color: @accent; background: @tint; }
+ROOT #local-page .group { background: @surface; border-color: @line; }
+ROOT #local-page separator { background: @line; }
+ROOT #local-page button.action { color: @accent; border-color: @line; }
+ROOT #local-page button.action:hover { background: @tint; border-color: @accent; }
+ROOT #local-page button.primary { background: @action; color: @surface; border-color: @action; }
+ROOT #local-page button.primary:hover { background: @accent; }
+ROOT #local-page button:disabled { color: @disabled; }
+ROOT #local-page switch { background: @disabled; }
+ROOT #local-page switch:checked { background: @accent; }
+ROOT #local-page checkbutton, ROOT #local-page expander { color: @text; }
+ROOT#app-menu viewport { background: @surface; color: @text; }
+ROOT#app-menu separator { background: @line; }

@@ -80,16 +80,88 @@ pub const ENGINES: &[(&str, &str)] = &[
     ("Bing", "https://www.bing.com/search"),
     ("Brave", "https://search.brave.com/search"),
 ];
+pub fn search_url(s: &str, engine: &str) -> Result<String> {
+    let endpoint = ENGINES
+        .iter()
+        .find(|e| e.0 == engine)
+        .unwrap_or(&ENGINES[0])
+        .1;
+    Ok(Url::parse_with_params(endpoint, [("q", s)])?.into())
+}
+
+pub fn internal(input: &str) -> Option<&str> {
+    let key = input.trim_end_matches('/').strip_prefix("bomby://")?;
+    let (page, section) = key.split_once('/').unwrap_or((key, ""));
+    let ok = match page {
+        "settings" => {
+            section.len() <= 40
+                && section
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        }
+        "newtab" | "history" | "bookmarks" | "extensions" | "downloads" => section.is_empty(),
+        _ => false,
+    };
+    ok.then_some(key)
+}
+
+pub fn google_challenge(input: &str) -> bool {
+    web_url(input).is_some_and(|url| {
+        url.scheme() == "https"
+            && matches!(
+                url.host_str(),
+                Some("www.google.com" | "google.com" | "sorry.google.com")
+            )
+            && (url.path() == "/sorry" || url.path().starts_with("/sorry/"))
+    })
+}
+
 pub fn resolve(input: &str, engine: &str) -> Result<String> {
     let s = input.trim();
     ensure!(!s.is_empty(), "Enter a URL or search.");
+    if internal(s).is_some() {
+        return Ok(s.to_owned());
+    }
     if let Some(url) = web_url(s) {
         return Ok(url.into());
     }
+    if let Some(question) = s.strip_prefix('?').filter(|v| !v.trim().is_empty()) {
+        return search_url(question.trim(), engine);
+    }
     let host = s.split(['/', '?', '#']).next().unwrap_or_default();
-    if let Some((_, port)) = host.rsplit_once(':') {
-        if port.parse::<u16>().is_err() && !host.ends_with(']') && !host.contains(' ') {
-            bail!("Only HTTP and HTTPS addresses without embedded credentials are supported.")
+    if let Some((scheme, _)) = host.split_once(':') {
+        let scheme = scheme.to_ascii_lowercase();
+        if matches!(
+            scheme.as_str(),
+            "site"
+                | "filetype"
+                | "inurl"
+                | "intitle"
+                | "intext"
+                | "related"
+                | "before"
+                | "after"
+                | "define"
+                | "source"
+        ) {
+            return search_url(s, engine);
+        }
+        if matches!(
+            scheme.as_str(),
+            "javascript"
+                | "file"
+                | "data"
+                | "about"
+                | "blob"
+                | "mailto"
+                | "bomby"
+                | "ftp"
+                | "http"
+                | "https"
+                | "chrome"
+        ) || s.contains("://") && !host.contains(char::is_whitespace)
+        {
+            bail!("Only HTTP, HTTPS and Bomby pages are supported. Please check the address.");
         }
     }
     if !host.contains(char::is_whitespace) && !host.contains('@') && !s.contains("://") {
@@ -103,13 +175,11 @@ pub fn resolve(input: &str, engine: &str) -> Result<String> {
             }
         }
     }
-    ensure!(!s.contains("://"), "Invalid web address.");
-    let endpoint = ENGINES
-        .iter()
-        .find(|e| e.0 == engine)
-        .unwrap_or(&ENGINES[0])
-        .1;
-    Ok(Url::parse_with_params(endpoint, [("q", s)])?.into())
+    ensure!(
+        !s.split_whitespace().next().unwrap_or("").contains("://"),
+        "Invalid web address."
+    );
+    search_url(s, engine)
 }
 
 pub struct Store(pub Connection);
@@ -347,6 +417,32 @@ mod tests {
         ] {
             assert!(resolve(bad, "").is_err())
         }
+    }
+    #[test]
+    fn search_and_local_pages_are_explicit() {
+        for q in [
+            "site:rust-lang.org smart pointers",
+            "what time is 14:30",
+            "read https://example.org",
+        ] {
+            assert_eq!(
+                resolve(q, "Google").unwrap(),
+                search_url(q, "Google").unwrap()
+            );
+        }
+        assert_eq!(
+            resolve("bomby://settings/appearance", "").unwrap(),
+            "bomby://settings/appearance"
+        );
+        assert!(resolve("bomby://unknown", "").is_err());
+        assert!(resolve("https://a:b@bad.test", "").is_err());
+        assert!(google_challenge(
+            "https://www.google.com/sorry/index?continue=123"
+        ));
+        assert!(!google_challenge(
+            "https://google.com.other.org/sorry/index"
+        ));
+        assert!(!google_challenge("https://www.google.com/search?q=/sorry"));
     }
     #[test]
     fn profile_paths() {

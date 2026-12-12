@@ -1,0 +1,164 @@
+use super::*;
+use webkit2gtk::{
+    LoadEvent, NavigationPolicyDecision, NavigationPolicyDecisionExt, NavigationType, NetworkError,
+    PolicyDecisionExt, PolicyError, ResponsePolicyDecision, ResponsePolicyDecisionExt,
+    URIRequestExt,
+};
+
+pub(super) fn title(web: &WebView) -> String {
+    web.title()
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| web.uri())
+        .unwrap_or_else(|| "New tab".into())
+        .into()
+}
+
+fn audio(tab: &Tab, web: &WebView) {
+    let muted = web.is_muted();
+    tab.sound
+        .set_visible((web.is_playing_audio() || muted) && !tab.pinned.get());
+    ui::set_symbol(&tab.sound, if muted { "muted" } else { "sound" }, 16);
+    tab.sound
+        .set_tooltip_text(Some(if muted { "Unmute tab" } else { "Mute tab" }));
+}
+
+fn history_enabled(b: &Browser, tab: &Tab, web: &WebView) -> bool {
+    !b.profile.private()
+        && !tab.failed.get()
+        && !web.is_loading()
+        && b.profile.db.flag("history", true)
+}
+
+impl Browser {
+    pub(super) fn attach(self: &Rc<Self>, tab: &Rc<Tab>, related: Option<&WebView>) -> WebView {
+        tab.reset();
+        tab.icon("globe");
+        let engine = self.profile.engine();
+        let builder = WebView::builder()
+            .settings(&engine.settings)
+            .user_content_manager(&engine.content);
+        let web = if let Some(parent) = related {
+            builder.related_view(parent)
+        } else {
+            builder.web_context(&engine.context)
+        }
+        .build();
+        web.set_zoom_level(self.profile.zoom());
+        tab.content.replace(Some(web.clone()));
+        navigation::Trail::watch(tab, &web);
+        tab.body.pack_start(&web, true, true, 0);
+        web.connect_title_notify(clone!(@weak self as b,@weak tab=>move|w|{
+            if tab.web().as_ref()!=Some(w){return;}
+            tab.set_title(&title(w));
+            if history_enabled(&b,&tab,w) {
+                if let Some(url)=w.uri(){
+                    if let Err(e)=b.profile.db.0.execute("UPDATE pages SET title=? WHERE list='History' AND url=?",
+                        [title(w),url.to_string()]){b.notify(&e.to_string());}
+                }
+            }
+            if b.is_active(&tab){b.refresh();}
+        }));
+        web.connect_uri_notify(clone!(@weak self as b,@weak tab=>move|w|{
+            if b.is_active(&tab) && tab.web().as_ref()==Some(w){b.refresh();}
+        }));
+        web.connect_favicon_notify(clone!(@weak tab=>move|w|{
+            if tab.web().as_ref()!=Some(w){return;}
+            if let Some(surface)=w.favicon().and_then(|s|gtk::cairo::ImageSurface::try_from(s).ok()){
+                let (width,height)=(surface.width(),surface.height());
+                if (1..=1024).contains(&width) && (1..=1024).contains(&height){
+                    if let Some(pix)=gtk::gdk::pixbuf_get_from_surface(&surface,0,0,width,height)
+                        .and_then(|p|p.scale_simple(16,16,gtk::gdk_pixbuf::InterpType::Hyper)){
+                        tab.favicon(&pix);return;
+                    }
+                }
+            }
+            tab.icon("globe");
+        }));
+        web.connect_is_muted_notify(clone!(@weak tab=>move|w|audio(&tab,w)));
+        web.connect_is_playing_audio_notify(clone!(@weak tab=>move|w|audio(&tab,w)));
+        web.connect_is_loading_notify(clone!(@weak self as b,@weak tab=>move|w|{
+            if tab.web().as_ref()!=Some(w){return;}
+            tab.loading(w.is_loading());
+            if b.is_active(&tab){b.progress(Some(w));}
+        }));
+        web.connect_estimated_load_progress_notify(clone!(@weak self as b,@weak tab=>move|w|{
+            if tab.web().as_ref()!=Some(w){return;}
+            if b.is_active(&tab){b.progress(Some(w));}
+        }));
+        let started = Cell::new(Instant::now());
+        web.connect_load_changed(clone!(@weak self as b,@weak tab=>move|w,event|{
+            if tab.web().as_ref()!=Some(w){return;}
+            if event==LoadEvent::Started{
+                started.set(Instant::now());
+                tab.failed.set(false);
+                tab.set_title("Loading…");
+            }
+            if b.timing && matches!(event,LoadEvent::Committed | LoadEvent::Finished){
+                eprintln!("Bomby page {event:?}: {:.1} ms",started.get().elapsed().as_secs_f64()*1000.);
+            }
+            if event==LoadEvent::Finished{
+                tab.set_title(&title(w));
+                if history_enabled(&b,&tab,w){
+                    if let Some(url)=w.uri().filter(|u|data::web_url(u).is_some()){
+                        if let Err(e)=b.profile.db.save(List::History,&url,&title(w)){b.notify(&e.to_string());}
+                    }
+                }
+            }
+            if b.is_active(&tab){b.refresh();}
+        }));
+        web.connect_load_failed(clone!(@weak self as b,@weak tab=> @default-return false,move|w,_,_,error|{
+            if tab.web().as_ref()!=Some(w){return false;}
+            if !error.matches(NetworkError::Cancelled) && !error.matches(PolicyError::FrameLoadInterruptedByPolicyChange){
+                tab.failed.set(true);
+                if b.is_active(&tab){b.notify("This page could not load. Check the address and connection, then press Ctrl+R.");}
+            }
+            false
+        }));
+        web.connect_web_process_terminated(clone!(@weak self as b,@weak tab=>move|w,_|{
+            if tab.web().as_ref()!=Some(w){return;}
+            tab.failed.set(true);
+            tab.loading(false);
+            tab.set_title("Page stopped");
+            if b.is_active(&tab){b.refresh();b.notify("The web process stopped. Press Ctrl+R to load the page again.");}
+        }));
+        web.connect_decide_policy(clone!(@weak self as b=> @default-return false,move|_,decision,_|{
+            if let Some(response)=decision.downcast_ref::<ResponsePolicyDecision>(){
+                if !response.is_mime_type_supported(){
+                    if response.is_main_frame_main_resource(){decision.download();}else{decision.ignore();}
+                    return true;
+                }
+            }
+            if let Some(nav)=decision.downcast_ref::<NavigationPolicyDecision>().and_then(|d|d.navigation_action()){
+                if nav.navigation_type()==NavigationType::LinkClicked && nav.is_user_gesture() {
+                    let mods=gtk::gdk::ModifierType::from_bits_truncate(nav.modifiers());
+                    let fresh=mods.contains(gtk::gdk::ModifierType::CONTROL_MASK)||nav.mouse_button()==2;
+                    let shift=mods.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+                    if let Some(url)=nav.request().and_then(|r|r.uri()).filter(|url|data::web_url(url).is_some()){
+                        if fresh||shift{
+                            decision.ignore();
+                            if fresh&&shift{b.new_tab(Some(&url));}
+                            else if fresh{b.background(&url);}
+                            else{Self::open(&b.window.application().unwrap(),b.profile.clone(),vec![url.into()],None);}
+                            return true;
+                        }
+                    }
+                }
+            }
+            false
+        }));
+        web.connect_create(
+            clone!(@weak self as b=> @default-return None,move|parent,action|{
+                if !action.is_user_gesture(){return None;}
+                let tab=b.add_tab(b.active().as_ref());
+                let popup=b.attach(&tab,Some(parent));
+                b.activate(&tab);
+                Some(popup.upcast())
+            }),
+        );
+        web.connect_close(clone!(@weak self as b,@weak tab=>move|w|{
+            if tab.web().as_ref()==Some(w){b.close_tab(&tab);}
+        }));
+        web.show();
+        web
+    }
+}

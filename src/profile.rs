@@ -55,7 +55,7 @@ impl Profile {
     pub fn private(&self) -> bool {
         self.dir.is_none()
     }
-    pub fn engine(&self) -> &Engine {
+    pub fn engine(self: &Rc<Self>) -> &Engine {
         self.engine.get_or_init(|| {
             let context = if let Some(dir) = &self.dir {
                 let data = WebsiteDataManager::builder()
@@ -69,6 +69,7 @@ impl Profile {
                     )
                     .build();
                 let ctx = WebContext::with_website_data_manager(&data);
+                ctx.set_favicon_database_directory(Some(&dir.join("icons").to_string_lossy()));
                 ctx.cookie_manager().unwrap().set_persistent_storage(
                     &dir.join("cookies.sqlite").to_string_lossy(),
                     CookiePersistentStorage::Sqlite,
@@ -78,7 +79,7 @@ impl Profile {
                 WebContext::new_ephemeral()
             };
             context.set_sandbox_enabled(true);
-            context.connect_download_started(crate::downloads::started);
+            context.connect_download_started(glib::clone!(@weak self as profile =>move|_,d|crate::downloads::started(&profile,d)));
             let engine = Engine {
                 context,
                 settings: Settings::new(),
@@ -106,10 +107,28 @@ impl Profile {
         s.set_auto_load_images(db.flag("images", true));
         s.set_enable_webgl(db.flag("webgl", true));
         s.set_enable_developer_extras(true);
+        s.set_default_font_size(db.get("font", "16").parse().unwrap_or(16).clamp(9, 48));
+        s.set_minimum_font_size(db.get("minimum_font", "0").parse().unwrap_or(0).min(32));
+        s.set_zoom_text_only(db.flag("text_only", false));
+        let language = db.get("language", "");
+        if crate::data::valid_language(&language) {
+            e.context.set_preferred_languages(&[&language]);
+        } else {
+            let languages = glib::language_names();
+            let codes: Vec<_> = languages
+                .iter()
+                .map(|s| s.as_str().replace('_', "-"))
+                .filter(|s| crate::data::valid_language(s))
+                .collect();
+            let refs: Vec<_> = codes.iter().map(String::as_str).collect();
+            if !refs.is_empty() {
+                e.context.set_preferred_languages(&refs);
+            }
+        }
         s.set_enable_page_cache(!compact);
         s.set_enable_smooth_scrolling(db.flag("smooth", true));
         s.set_media_playback_requires_user_gesture(db.flag("gesture", true));
-        s.set_hardware_acceleration_policy(if db.flag("gpu", true) {
+        s.set_hardware_acceleration_policy(if db.flag("gpu", graphics_available()) {
             HardwareAccelerationPolicy::OnDemand
         } else {
             HardwareAccelerationPolicy::Never
@@ -132,4 +151,67 @@ impl Profile {
             data.set_itp_enabled(db.flag("itp", true));
         }
     }
+}
+
+impl Profile {
+    pub fn display(&self) -> String {
+        if self.private() {
+            "Private".to_string()
+        } else {
+            self.db.get("display_name", &self.name)
+        }
+    }
+    pub fn zoom(&self) -> f64 {
+        self.db
+            .get("zoom", "100")
+            .parse::<u32>()
+            .unwrap_or(100)
+            .clamp(30, 500) as f64
+            / 100.
+    }
+    pub fn startup(&self) -> Vec<String> {
+        match self.db.get("startup", "new").as_str() {
+            "restore" if self.db.flag("history", true) => {
+                serde_json::from_str::<Vec<String>>(&self.db.get("session", "[]"))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|url| crate::data::web_url(url).is_some())
+                    .take(50)
+                    .collect()
+            }
+            "pages" => self.db.startup_urls().unwrap_or_default(),
+            _ => vec![],
+        }
+    }
+    pub fn refresh_extensions(&self) -> Result<()> {
+        if let Some(engine) = self.engine.get() {
+            Extension::apply(&self.db, &engine.content)?;
+        }
+        Ok(())
+    }
+}
+
+/// Prefer software rendering on virtual desktops without an accessible GPU.
+/// An explicit choice in System always overrides detection.
+pub fn graphics_available() -> bool {
+    use std::{fs, path::Path, sync::OnceLock};
+    static AVAILABLE: OnceLock<bool> = OnceLock::new();
+    *AVAILABLE.get_or_init(|| {
+        if std::env::var("LIBGL_ALWAYS_SOFTWARE")
+            .is_ok_and(|v| matches!(v.as_str(), "1" | "true" | "yes"))
+        {
+            return false;
+        }
+        if ["/dev/dxg", "/dev/nvidia0"]
+            .iter()
+            .any(|path| Path::new(path).exists())
+        {
+            return true;
+        }
+        fs::read_dir("/dev/dri").is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().starts_with("renderD"))
+        })
+    })
 }

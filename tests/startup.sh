@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # First new-tab window in each new process. No content processes are preloaded.
 set -euo pipefail
+unset CHROME_USER_DATA_DIR CHROME_CONFIG_HOME
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME=$tmp XDG_DATA_HOME=$tmp/data XDG_RUNTIME_DIR=$tmp/run XDG_CONFIG_HOME=$tmp/config XDG_CACHE_HOME=$tmp/cache

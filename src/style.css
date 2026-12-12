@@ -1,105 +1,141 @@
-@define-color bomby_focus #ffcfb4;
-@define-color bomby_peach #ffba9e;
-@define-color bomby_rule #41475a;
-@define-color bomby_muted #b7becc;
-@define-color bomby_paper #f1f3fc;
-@define-color bomby_panel #1e2230;
-@define-color bomby_surface #252937;
-@define-color bomby_ink #10131d;
-#bar, #tabs header, #home, #preferences, dialog {
-  font-family: "Ubuntu Sans", "Cantarell", sans-serif;
-  font-size: 14px;
+/* One GTK layout for both palettes. Metrics use logical pixels. */
+.bomby, dialog, popover, menu {
+    font-family: "Ubuntu Sans", "Cantarell", sans-serif;
+    font-size: 14px;
 }
-#tabs { border: none; background-color: @bomby_ink; }
-#tabs header { background: @bomby_ink; padding: 5px 10px 0; border: 0; box-shadow: none; }
-#tabs header tab {
-  background: transparent; padding: 5px 9px 5px 14px; margin: 0 2px;
-  color: @bomby_muted; border-radius: 11px 11px 0 0; border: none; box-shadow: none;
-  transition: background-color 140ms ease;
+.bomby decoration { border-radius: 12px 12px 9px 9px; }
+.bomby.maximized decoration, .bomby.fullscreen decoration { border-radius: 0; }
+.bomby #strip, .bomby #bar, .bomby #bookmarks-bar, .bomby #strip viewport {
+    border: 0; box-shadow: none; padding: 0;
 }
-#tabs header tab:hover { background-color: #1c202e; }
-#tabs header tab:checked { background-color: @bomby_surface; color: @bomby_paper; }
-#tabs header tab label { font-size: 13px; font-weight: 500; }
-#tabs header tab image { color: @bomby_muted; }
-#tabs header tab:checked > box > image { color: @bomby_peach; }
-#bar { background: @bomby_surface; padding: 7px 12px 9px; border-bottom: 1px solid @bomby_rule; }
-#bar button, #tabs header button, #home button {
-  background: transparent; box-shadow: none; border: 0; color: #e0e5f1;
-  min-height: 31px; min-width: 31px; padding: 1px; border-radius: 9px;
-  transition: background-color 160ms ease, box-shadow 160ms ease;
+.bomby #strip { min-height: 41px; border-radius: 12px 12px 0 0; }
+.bomby.maximized #strip, .bomby.fullscreen #strip { border-radius: 0; }
+.bomby button, popover button {
+    background: transparent; padding: 6px 12px; min-width: 0; min-height: 20px;
+    color: inherit; border: 0; border-radius: 8px; box-shadow: none; text-shadow: none;
+    transition: background-color 100ms ease;
 }
-#tabs header button { margin: 0 4px 4px; }
-#tabs header tab button { min-width: 23px; min-height: 23px; margin: 0; }
-#tabs header tab button image { color: @bomby_muted; }
-#bar button:hover, #tabs header button:hover { background-color: rgba(235,240,255,.11); }
-#bar button:active, #tabs header button:active { background-color: rgba(235,240,255,.19); }
-#bar button:disabled { color: #757c92; }
-#bar button:focus, #tabs header button:focus, #home button:focus { outline: 1px solid @bomby_focus; outline-offset: -2px; }
-#bar separator { background: @bomby_rule; margin: 7px 8px; }
-#bar #profile {
-  color: #33212c; min-height: 27px; min-width: 27px; margin: 3px 4px;
-  background: linear-gradient(150deg,#ffdfb5,#fb9a87); font-weight: bold; border-radius: 16px;
+.bomby button:focus, .bomby combobox:focus {
+    outline-width: 1px; outline-style: solid; outline-offset: -2px;
 }
-#bar #profile:hover { box-shadow: 0 0 0 3px rgba(255,195,160,.24); }
-#bar #profile.private { background: #4a455f; color: #f2eaff; padding: 0 12px; }
-#bar entry {
-  background: @bomby_panel; color: @bomby_paper; caret-color: @bomby_peach; border: 1px solid @bomby_rule;
-  border-radius: 18px; box-shadow: none; min-height: 33px; margin: 0 5px; padding: 0 15px;
+.bomby button.icon {
+    min-height: 32px; min-width: 32px; padding: 0; border-radius: 50%;
 }
-#bar entry:focus { border-color: #666d80; background: @bomby_panel; }
-#bar entry image { color: @bomby_muted; margin-right: 7px; }
-#bar entry progress { background: transparent; border: 0; box-shadow: none; }
-#bar entry.loading progress { border-bottom: 2px solid @bomby_peach; }
-#bar .hint { color: @bomby_muted; }
-#home .hint { color: @bomby_paper; font-size: 17px; }
-#home { background: transparent; color: @bomby_paper; }
-#home.dim { background-color: rgba(6,10,26,.42); }
-#home #time {
-  font-size: 109px; letter-spacing: -5px; font-weight: 300;
-  color: @bomby_paper; text-shadow: 0 3px 16px rgba(2,8,22,.15);
+.bomby #strip button.window-control {
+    min-width: 42px; min-height: 41px; border-radius: 0; margin: 0;
 }
-#home #date { margin: -7px 0 34px 5px; color: #e2e5f0; font-size: 19px; font-weight: 400; }
-#home #lens-search {
-  border-radius: 36px;
-  box-shadow: 0 9px 26px rgba(2,5,14,.22), inset 0 1px rgba(255,255,255,.19);
+.bomby #strip button.danger:hover { background-color: #cf3043; color: white; }
+.bomby #strip button.danger { border-top-right-radius: 11px; }
+.bomby.maximized #strip button.danger { border-radius: 0; }
+.bomby #strip #tab-search {
+    min-width: 29px; min-height: 29px; border-radius: 10px; margin: 6px 8px 6px 7px;
 }
-#home #lens-search entry {
-  color: white; font-size: 17px; background: transparent; border: none;
-  box-shadow: none; padding: 0; min-height: 56px; caret-color: @bomby_peach;
+.bomby #strip #new-tab {
+    margin: 6px 4px 5px 5px; min-height: 30px; min-width: 30px;
 }
+.bomby #tab-row { padding-top: 6px; }
+.bomby .tab {
+    border-radius: 12px 12px 0 0; margin: 0 1px; padding: 0 7px 0 0;
+    font-size: 13px; font-weight: 500;
+}
+.bomby .tab.pinned { padding: 0; }
+.bomby .tab .select { padding: 0 4px 0 13px; background: transparent; }
+.bomby .tab.pinned .select { padding: 0 0 0 16px; }
+.bomby .tab .select:hover, .bomby .tab .select:active { background: transparent; }
+.bomby .tab button.tab-end, .bomby .tab button.tab-audio {
+    min-width: 21px; min-height: 21px; margin: 7px 0;
+}
+.bomby .tab button.tab-audio { margin-right: 1px; }
+.bomby #bar { padding: 5px 9px 6px; border-bottom-width: 1px; border-bottom-style: solid; }
+.bomby #bar > button.icon { margin: 2px 0; }
+.bomby #bar separator { margin: 8px 6px; }
+.bomby #profile {
+    min-height: 26px; min-width: 26px; border-radius: 18px; margin: 5px 4px;
+    font-size: 13px; font-weight: 700; padding: 0;
+}
+.bomby.private #profile { padding: 0 12px; }
+.bomby #omnibox {
+    min-height: 32px; border: 2px solid transparent; padding: 0 4px; border-radius: 22px;
+}
+.bomby #omnibox entry {
+    background: transparent; color: inherit; padding: 0; border: 0;
+    font-size: 14px; min-height: 28px; box-shadow: none;
+}
+.bomby #omnibox .hint { font-size: 14px; }
+.bomby #omnibox button.icon { min-width: 26px; min-height: 26px; margin: 3px 0; }
+.bomby #loading, .bomby #loading trough, .bomby #loading progress {
+    border: 0; box-shadow: none; min-height: 2px; min-width: 0; padding: 0; background: transparent;
+}
+.bomby #challenge { padding: 7px 15px; }
+.bomby #bookmarks-bar { padding: 3px 10px; font-size: 13px; }
+.bomby #bookmarks-bar button { min-height: 23px; padding: 2px 9px; border-radius: 15px; }
+.bomby .toast {
+    margin: 0 24px 28px; padding: 12px 20px; border-radius: 12px;
+    color: #fff; background: #232938; box-shadow: 0 3px 14px rgba(0,0,0,.2);
+}
+.bomby .heading, popover .heading { font-size: 18px; font-weight: 600; }
+.bomby .body { font-size: 14px; }
+.bomby .small, .bomby .muted, popover .muted { font-size: 13px; }
+popover .muted { opacity: .78; }
+popover button { border-radius: 9px; }
+popover button:hover { background: alpha(@theme_fg_color,.09); }
+popover.background { border-radius: 14px; padding: 3px; }
+menu { padding: 7px; border-radius: 11px; }
+menu menuitem, popover modelbutton { padding: 5px 10px; border-radius: 7px; }
+dialog entry, dialog button { border-radius: 9px; padding: 6px 12px; }
+dialog button.suggested-action { background: #175ccd; color: white; border: none; box-shadow: none; }
 
-#home #lens-search.focused { box-shadow: inset 0 0 0 1px @bomby_focus; }
-#home #go { min-height: 38px; min-width: 38px; border-radius: 28px; margin: 8px 9px 8px 0;
-  background: rgba(250,250,255,.17); box-shadow: inset 0 1px rgba(255,255,255,.36); }
-#home #go:hover { background: rgba(251,170,135,.62); }
-#home #quick { margin: 30px 0 0; }
-#home .lens { min-width: 48px; min-height: 48px; border-radius: 50%; box-shadow: 0 5px 12px rgba(1,8,23,.18); }
-#home .lens:hover { background-color: rgba(255,242,235,.16); box-shadow: 0 5px 16px rgba(1,8,23,.32); }
-#home .lens:active { background-color: rgba(255,214,177,.26); }
-#home #quick label { color: @bomby_paper; font-size: 13px; font-weight: 500; text-shadow: 0 1px 5px rgba(3,10,25,.75); }
-#home #caption { color: #d6def3; margin-top: 24px; }
-#home #scene-footer { margin: 0 23px 20px; color: #c9cddc; font-size: 13px; }
-#home #scene-footer button { min-width: 38px; min-height: 38px; }
-#home .small #time { font-size: 76px; }
-#home .small #date { font-size: 16px; margin-bottom: 20px; }
-#home .small #quick { margin-top: 18px; }
-#notice { background: #3a3541; color: #ffdbc8; padding: 7px; }
-dialog, window.dialog, popover.background, menu { background-color: @bomby_panel; color: @bomby_paper; }
-dialog entry, dialog button, dialog combobox button {
-  background: @bomby_surface; color: @bomby_paper; border: 1px solid @bomby_rule; box-shadow: none;
-  border-radius: 9px; padding: 6px 12px; text-shadow: none;
+/* New tab */
+#start .wordmark { font-size: 64px; letter-spacing: -3px; font-weight: 600; }
+#start #search { margin: 31px 0 0; border: 1px solid; padding: 0 9px 0 20px; border-radius: 30px; min-height: 54px; }
+#start #search entry { min-height: 44px; padding: 0; color: inherit; background: transparent; border: 0; box-shadow: none; }
+#start #search entry, #start #search .hint { font-size: 16px; }
+#start #search-provider { margin: 10px 0; border-radius: 18px; padding: 0 11px; }
+#start .provider { font-size: 13px; font-weight: 500; }
+#start #search #go { margin: 9px 0; min-height: 36px; min-width: 36px; }
+#start #quick { margin: 22px 0 0; }
+#start button.shortcut { min-width: 94px; border-radius: 16px; padding: 10px 6px; }
+#start .shortcut-text { font-size: 13px; font-weight: 500; }
+#start .bubble { min-width: 48px; min-height: 48px; border-radius: 24px; }
+#start .private-caption { font-size: 15px; margin-top: 24px; }
+#start #customize { border-radius: 19px; margin: 20px 24px; padding: 8px 16px; font-weight: 500; }
+
+/* Settings and library pages share one type scale, control size and gutter. */
+#local-page #page-head { padding: 14px 21px; border-bottom: 1px solid; }
+#local-page .page-title { font-size: 22px; font-weight: 600; letter-spacing: -.5px; }
+#local-page #page-head entry { min-height: 38px; border-radius: 22px; padding: 0 16px; }
+#local-page entry, #local-page spinbutton, #local-page combobox button {
+    border: 1px solid; border-radius: 9px; min-height: 32px;
+    box-shadow: none; text-shadow: none; padding: 0 11px;
 }
-dialog button:hover, menuitem:hover, modelbutton:hover { background-color: #3b4258; }
-dialog button:active { background-color: #484f64; }
-dialog entry:focus { border-color: @bomby_peach; }
-dialog button.suggested-action, window.dialog button.suggested-action { background: @bomby_peach; color: #282031; font-weight: bold; }
-#preferences label.heading { font-weight: 600; color: @bomby_peach; margin-top: 5px; font-size: 16px; }
-#preferences switch { min-height: 22px; background: #424a60; border: 0; border-radius: 14px; }
-#preferences switch:checked { background: #e89a7b; }
-#preferences switch slider { min-width: 20px; min-height: 20px; background: @bomby_paper; border-radius: 12px; border: 0; margin: 2px; }
-dialog stackswitcher { background: @bomby_ink; padding: 4px; border-radius: 12px; }
-dialog stackswitcher button { background: transparent; padding: 5px 16px; border: 0; color: @bomby_muted; }
-dialog stackswitcher button:hover { color: @bomby_paper; }
-dialog stackswitcher button:checked { background: @bomby_rule; color: @bomby_paper; }
-dialog button.suggested-action:hover { background: @bomby_focus; }
-#home button.lens:focus { outline: none; box-shadow: inset 0 0 0 1px @bomby_focus; }
+#local-page entry image { margin-right: 7px; }
+#local-page #navigation { margin: 13px 10px; }
+#local-page #navigation button { min-height: 35px; border-radius: 20px; padding: 0 15px; }
+#local-page #side-scroll.condensed #navigation button { padding: 0 13px; }
+#local-page #navigation .nav-text { font-size: 14px; font-weight: 500; }
+#local-page #navigation separator { margin: 7px 10px; }
+#local-page .section-heading { font-size: 23px; font-weight: 600; letter-spacing: -.5px; }
+#local-page .group-title { font-size: 16px; font-weight: 600; margin-top: 6px; }
+#local-page .setting-label { font-weight: 500; font-size: 14px; }
+#local-page .setting-row { padding: 13px 18px; min-height: 33px; }
+#local-page .group { border-radius: 16px; border: 1px solid; box-shadow: 0 1px 3px rgba(27,39,66,.035); }
+#local-page .group > separator { min-height: 1px; margin: 0 18px; }
+#local-page button.action, #local-page button.primary {
+    padding: 0 15px; min-height: 33px; font-size: 13px; font-weight: 600;
+    border-radius: 18px; border: 1px solid;
+}
+#local-page button.search-result { padding: 0; border-radius: 12px; }
+#local-page switch { padding: 2px; min-height: 17px; min-width: 33px; border: 0; border-radius: 11px; }
+#local-page switch slider { background: white; min-width: 17px; min-height: 17px; border-radius: 50%; border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+#local-page switch image { opacity: 0; }
+#local-page checkbutton check { border-radius: 4px; }
+#local-page .group spinbutton { padding: 0 0 0 12px; }
+#local-page .group spinbutton button { padding: 0 8px; }
+
+/* Keep the command menu inside the monitor even on short laptop displays. */
+#app-menu button.command { min-height: 31px; padding: 0 13px; border-radius: 8px; }
+#app-menu .key-hint { font-size: 12px; opacity: .73; }
+#app-menu separator { margin: 5px 13px; min-height: 1px; }
+#app-menu #menu-zoom { padding: 0 6px 0 13px; }
+#app-menu #menu-zoom button { padding: 0 6px; min-height: 30px; min-width: 41px; }
+#app-menu #menu-zoom button.icon { padding: 0; min-width: 30px; }
