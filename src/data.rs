@@ -72,6 +72,9 @@ pub fn web_url(input: &str) -> Option<Url> {
         && url.password().is_none())
     .then_some(url)
 }
+pub fn zoom_host(uri: &str) -> Option<String> {
+    Some(web_url(uri)?.host_str()?.to_owned())
+}
 pub const ENGINES: &[(&str, &str)] = &[
     ("Google", "https://www.google.com/search"),
     ("DuckDuckGo", "https://duckduckgo.com/"),
@@ -217,6 +220,7 @@ impl Store {
                 BEGIN DELETE FROM bookmark_paths WHERE url=old.url; END;
             CREATE TABLE IF NOT EXISTS transfers(path TEXT PRIMARY KEY, stamp INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS startup(position INTEGER PRIMARY KEY, url TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS site_zoom(host TEXT PRIMARY KEY, percent INTEGER NOT NULL CHECK(percent BETWEEN 30 AND 500));
             COMMIT;")?;
         Ok(Self(db))
     }
@@ -239,6 +243,35 @@ impl Store {
         self.0
             .execute("INSERT OR REPLACE INTO prefs VALUES (?,?)", [key, value])?;
         Ok(())
+    }
+    pub fn site_zoom(&self, host: &str) -> Option<i32> {
+        self.0
+            .prepare_cached("SELECT percent FROM site_zoom WHERE host=?")
+            .and_then(|mut q| q.query_row([host], |row| row.get(0)))
+            .ok()
+    }
+
+    pub fn set_site_zoom(&self, host: &str, percent: Option<i32>) -> Result<()> {
+        if let Some(value) = percent {
+            self.0.execute(
+                "INSERT OR REPLACE INTO site_zoom VALUES (?,?)",
+                params![host, value],
+            )?;
+        } else {
+            self.0
+                .execute("DELETE FROM site_zoom WHERE host=?", [host])?;
+        }
+        Ok(())
+    }
+
+    pub fn zoom_levels(&self, query: &str) -> Result<Vec<(String, i32)>> {
+        let mut stmt = self.0.prepare(
+            "SELECT host,percent FROM site_zoom WHERE instr(host,?)>0 ORDER BY host LIMIT 51",
+        )?;
+        let rows = stmt.query_map([query.trim().to_ascii_lowercase()], |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
     pub fn contains(&self, list: List, url: &str) -> bool {
         self.0

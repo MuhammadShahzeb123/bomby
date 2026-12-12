@@ -385,8 +385,42 @@ fn settings(db: &Store, dir: &Path) -> Result<usize> {
     {
         db.set("display_name", &name)?;
     }
-    let count = apply_preferences(db, &prefs)?;
+    let count = apply_preferences(db, &prefs)? + site_zoom(db, &prefs)?;
     db.set("imported_preferences", "1")?;
+    Ok(count)
+}
+
+fn zoom_percent(level: f64) -> Option<i32> {
+    let percent = (100. * 1.2f64.powf(level)).round() as i32;
+    (30..=500).contains(&percent).then_some(percent)
+}
+
+fn site_zoom(db: &Store, prefs: &Value) -> Result<usize> {
+    // Chrome's default partition has the key "x". Other partitions belong
+    // to separate storage contexts and must not affect regular web pages.
+    let Some(sites) = prefs["partition"]["per_host_zoom_levels"]["x"].as_object() else {
+        return Ok(0);
+    };
+    let default = db.get("zoom", "100").parse().unwrap_or(100);
+    let mut add =
+        db.0.prepare("INSERT OR IGNORE INTO site_zoom VALUES (?,?)")?;
+    let mut count = 0;
+    for (host, value) in sites {
+        if host.is_empty() || host.len() > 255 || !host.is_ascii() {
+            continue;
+        }
+        let host = host.to_ascii_lowercase();
+        if !url::Host::parse(&host).is_ok_and(|parsed| parsed.to_string() == host) {
+            continue;
+        }
+        let percent = value
+            .as_f64()
+            .or_else(|| value["zoom_level"].as_f64())
+            .and_then(zoom_percent);
+        if let Some(percent) = percent.filter(|p| *p != default) {
+            count += add.execute(params![host, percent])?;
+        }
+    }
     Ok(count)
 }
 
@@ -425,11 +459,12 @@ pub(crate) fn apply_preferences(db: &Store, prefs: &Value) -> Result<usize> {
         save("search", engine)?;
     }
     let zoom = &prefs["partition"]["default_zoom_level"];
-    if let Some(level) = zoom.as_f64().or_else(|| zoom["x"].as_f64()) {
-        let percent = (100. * 1.2f64.powf(level)).round() as i32;
-        if (30..=500).contains(&percent) {
-            save("zoom", &percent.to_string())?;
-        }
+    if let Some(percent) = zoom
+        .as_f64()
+        .or_else(|| zoom["x"].as_f64())
+        .and_then(zoom_percent)
+    {
+        save("zoom", &percent.to_string())?;
     }
     if let Some(size @ 9..=48) = prefs["webkit"]["webprefs"]["default_font_size"].as_i64() {
         save("font", &size.to_string())?;
@@ -567,7 +602,11 @@ mod tests {
             "profile":{"name":"Work – 東京", "default_content_setting_values":{"javascript":1, "images":2}},
             "browser":{"show_home_button":true}, "bookmark_bar":{"show_on_all_tabs":true},
             "homepage":"https://example.org/", "homepage_is_newtabpage":false,
-            "partition":{"default_zoom_level":{"x":1.0}},
+            "partition":{"default_zoom_level":{"x":1.0}, "per_host_zoom_levels":{
+                "x":{"news.test":{"zoom_level":2.0},"old.test":-1.0,
+                     "same.test":1.0,"user@example.test":3.0,"bad.test/path":2.0,"extreme.test":100.0},
+                "xAB":{"other.test":1.0}
+            }},
             "intl":{"selected_languages":"de-DE,en"},
             "session":{"restore_on_startup":4,"startup_urls":["https://news.test","chrome://apps","https://user:pw@example.org"]},
             "default_search_provider_data":{"template_url_data":{"keyword":"duckduckgo.com"}},
@@ -624,6 +663,12 @@ mod tests {
         let db = Store::open(Some(&dir)).unwrap();
         assert_eq!(db.get("search", ""), "DuckDuckGo");
         assert_eq!(db.get("zoom", ""), "120");
+        assert_eq!(
+            db.zoom_levels("").unwrap(),
+            [("news.test".into(), 144), ("old.test".into(), 83)]
+        );
+        db.set_site_zoom("news.test", Some(150)).unwrap();
+        db.set_site_zoom("old.test", None).unwrap();
         assert_eq!(db.get("language", ""), "de-DE");
         assert!(!db.flag("images", true));
         assert!(db.flag("show_home", false) && db.flag("bookmarks_bar", false));
@@ -649,6 +694,8 @@ mod tests {
         assert_eq!(repeat.profile, report.profile);
         assert_eq!(repeat.display, "My work");
         assert_eq!(db.get("search", ""), "Bing");
+        assert_eq!(db.site_zoom("news.test"), Some(150));
+        assert_eq!(db.site_zoom("old.test"), None);
         assert_eq!(db.startup_urls().unwrap(), ["https://override.test/"]);
         assert_eq!(
             (repeat.history, repeat.bookmarks, repeat.settings),

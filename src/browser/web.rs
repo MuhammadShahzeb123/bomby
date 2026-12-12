@@ -138,6 +138,9 @@ impl Browser {
             if b.timing && matches!(event,LoadEvent::Committed | LoadEvent::Finished){
                 eprintln!("Bomby page {event:?}: {:.1} ms",started.get().elapsed().as_secs_f64()*1000.);
             }
+            if event == LoadEvent::Committed {
+                w.set_zoom_level(b.profile.zoom_for(w.uri().as_deref()));
+            }
             if event==LoadEvent::Finished{
                 tab.set_title(&title(w));
                 if history_enabled(&b,&tab,w){

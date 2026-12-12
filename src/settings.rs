@@ -49,7 +49,7 @@ const SECTIONS:&[Section]=&[
     section("startup","On startup","power","Restore tabs, new tab or open specific pages"),
     section("languages","Languages","globe","Preferred website language and spell checking"),
     section("downloads","Downloads","download","Download folder, location and prompts"),
-    section("accessibility","Accessibility","access","Default zoom, font size and text-only zoom"),
+    section("accessibility","Accessibility","access","Default zoom, site zoom levels, font size and text-only zoom"),
     section("system","System","system","Graphics acceleration, hardware, GPU, WebGL and system proxy"),
     section("reset","Reset settings","reload","Restore original defaults"),
     section("extensions","Extensions","extensions","Load unpacked, import from Chrome, review access, enable or remove extensions"),

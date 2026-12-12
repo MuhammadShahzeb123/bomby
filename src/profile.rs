@@ -184,6 +184,12 @@ impl Profile {
             .clamp(30, 500) as f64
             / 100.
     }
+    pub fn zoom_for(&self, uri: Option<&str>) -> f64 {
+        uri.and_then(crate::data::zoom_host)
+            .and_then(|host| self.db.site_zoom(&host))
+            .map(|value| f64::from(value) / 100.)
+            .unwrap_or_else(|| self.zoom())
+    }
     pub fn startup(&self) -> Vec<String> {
         match self.db.get("startup", "new").as_str() {
             "restore" if self.db.flag("history", true) => {

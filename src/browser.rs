@@ -349,7 +349,7 @@ impl Browser {
             for tab in tabs {
                 if matches!(key, "zoom" | "reset") {
                     if let Some(web) = tab.web() {
-                        web.set_zoom_level(self.profile.zoom());
+                        web.set_zoom_level(self.profile.zoom_for(web.uri().as_deref()));
                     }
                 }
                 if tab.is_new()
@@ -373,6 +373,22 @@ impl Browser {
         }
         self.refresh();
     }
+    pub fn set_site_zoom(&self, host: &str, percent: Option<i32>) {
+        if let Err(e) = self.profile.db.set_site_zoom(host, percent) {
+            self.notify(&e.to_string());
+        }
+        let level = percent
+            .map(|value| f64::from(value) / 100.)
+            .unwrap_or_else(|| self.profile.zoom());
+        for window in Self::windows(&self.profile) {
+            for web in window.tabs.borrow().iter().filter_map(|tab| tab.web()) {
+                if web.uri().as_deref().and_then(data::zoom_host).as_deref() == Some(host) {
+                    web.set_zoom_level(level);
+                }
+            }
+        }
+    }
+
     pub fn open_profile(self: &Rc<Self>, name: &str) {
         match Profile::open(name, false) {
             Ok(profile) => Self::open(

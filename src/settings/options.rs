@@ -50,7 +50,7 @@ fn reset(b: &Rc<Browser>) {
         let db = &b.profile.db;
         let tx = db.0.unchecked_transaction()?;
         tx.execute_batch("DELETE FROM prefs WHERE key NOT IN ('display_name','import_source','imported_preferences');
-            UPDATE extensions SET enabled=0; DELETE FROM startup;")?;
+            UPDATE extensions SET enabled=0; DELETE FROM startup; DELETE FROM site_zoom;")?;
         tx.commit()?;
         b.profile.refresh_extensions()
     })();
@@ -345,6 +345,35 @@ fn number(
     row(group, title, "", &spin);
 }
 
+fn zoom_levels(b: &Rc<Browser>, area: &gtk::Box, filter: &gtk::SearchEntry) {
+    ui::clear(area);
+    match b.profile.db.zoom_levels(&filter.text()) {
+        Ok(items) if items.is_empty() => area.add(&message(if filter.text().is_empty() {
+            "Zoom in or out on a website to save its zoom level. Ctrl+0 restores the default."
+        } else {
+            "No matching sites."
+        })),
+        Ok(items) => {
+            let more = items.len() > 50;
+            for (host, percent) in items.into_iter().take(50) {
+                let reset = button(area, &host, &format!("{percent}%"), "Reset");
+                ui::accessible_name(&reset, &format!("Reset zoom for {host}"));
+                reset.connect_clicked(clone!(@weak b, @weak area, @weak filter => move |_| {
+                    b.set_site_zoom(&host, None);
+                    zoom_levels(&b, &area, &filter);
+                }));
+            }
+            if more {
+                area.add(&message(
+                    "Showing the first 50 sites. Filter by site name to see more.",
+                ));
+            }
+        }
+        Err(e) => area.add(&message(&e.to_string())),
+    }
+    area.show_all();
+}
+
 pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
     if b.profile.private() && matches!(key, "default" | "startup" | "autofill" | "reset") {
         group(pane).add(&message("This setting is available in a regular window. Private sessions do not save profile settings."));
@@ -463,6 +492,16 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
                 "minimum_font",
                 0,
                 (0, 32, 1),
+            );
+            heading(pane, "Site zoom levels");
+            let filter = gtk::SearchEntry::new();
+            filter.set_placeholder_text(Some("Filter zoom levels"));
+            ui::accessible_name(&filter, "Filter zoom levels");
+            pane.add(&filter);
+            let list = group(pane);
+            zoom_levels(b, &list, &filter);
+            filter.connect_search_changed(
+                clone!(@weak b, @weak list => move |entry| zoom_levels(&b, &list, entry)),
             );
         }
         "downloads" => downloads(b, pane),

@@ -217,7 +217,12 @@ impl Browser {
                                 .unwrap_or(30),
                             _ => (self.profile.zoom() * 100.).round() as i32,
                         };
-                        web.set_zoom_level(next as f64 / 100.);
+                        if let Some(host) = web.uri().as_deref().and_then(data::zoom_host) {
+                            let default = (self.profile.zoom() * 100.).round() as i32;
+                            self.set_site_zoom(&host, (next != default).then_some(next));
+                        } else {
+                            web.set_zoom_level(next as f64 / 100.);
+                        }
                         self.notify(&format!("Zoom  {next}%"));
                     }
                     "mute" => web.set_is_muted(!web.is_muted()),
