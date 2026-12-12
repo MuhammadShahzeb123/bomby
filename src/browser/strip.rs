@@ -81,6 +81,7 @@ pub(super) struct Tab {
     pub local: RefCell<String>,
     pub pending: RefCell<Option<navigation::Pending>>,
     pub content: RefCell<Option<WebView>>,
+    pub metrics: Cell<timing::Load>,
     pub failed: Cell<bool>,
     pub retry: RefCell<Option<String>>,
     pub trail: navigation::Trail,
@@ -139,6 +140,7 @@ impl Tab {
             local: Default::default(),
             pending: Default::default(),
             content: Default::default(),
+            metrics: Default::default(),
             failed: Cell::new(false),
             retry: Default::default(),
             trail: Default::default(),
@@ -204,6 +206,7 @@ impl Tab {
         self.local.borrow_mut().clear();
         self.content.take();
         ui::clear(&self.body);
+        self.metrics.take();
         self.failed.set(false);
         self.challenge_dismissed.set(false);
         self.sound.hide();

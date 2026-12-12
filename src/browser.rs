@@ -5,6 +5,7 @@ mod location;
 mod navigation;
 mod permissions;
 mod strip;
+mod timing;
 mod web;
 
 use crate::{

@@ -446,8 +446,14 @@ impl Browser {
         let Some(url) = url else {
             return;
         };
+        let Some(tab) = self.active() else { return };
         let pop = self.popup(&self.location.site);
-        let content = gtk::Box::new(Vertical, 10);
+        pop.set_widget_name("site-card");
+        let pages = gtk::Stack::new();
+        pages.set_homogeneous(false);
+        let content = gtk::Box::new(Vertical, 8);
+        content.set_width_request(305);
+        pages.add_named(&content, "info");
         content.set_margin(16);
         content.add(&ui::wrap(&url.origin().ascii_serialization(), "heading"));
         let valid =
@@ -459,6 +465,13 @@ impl Browser {
                 "No verified HTTPS connection"
             },
             "body",
+        ));
+        content.add(&gtk::Separator::new(Horizontal));
+        content.add(&timing::page(
+            &tab,
+            &web,
+            &pages,
+            &url.origin().ascii_serialization(),
         ));
         let data = Button::with_label("Manage site data");
         data.connect_clicked(clone!(@weak self as b, @weak pop => move |_| {
@@ -478,7 +491,18 @@ impl Browser {
             b.show_page("bomby://settings/privacy");
         }));
         content.add(&settings);
-        pop.add(&content);
+        pop.add(&pages);
+        let signal = web.connect_load_changed(clone!(@weak pop=>move|_,event|{
+            if event==webkit2gtk::LoadEvent::Started {pop.hide();}
+        }));
+        let close = web.connect_unmap(clone!(@weak pop=>move |_|pop.hide()));
+        let handlers = RefCell::new(Some((signal, close)));
+        pop.connect_hide(clone!(@weak web=>move |_|{
+            if let Some((signal,close))=handlers.take() {
+                web.disconnect(signal);
+                web.disconnect(close);
+            }
+        }));
         ui::release_on_hide(&pop);
         pop.show_all();
         pop.popup();

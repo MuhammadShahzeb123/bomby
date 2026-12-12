@@ -159,21 +159,19 @@ impl Browser {
                 b.progress(Some(w));
             }
         }));
-        let started = Cell::new(Instant::now());
         web.connect_load_changed(clone!(@weak self as b, @weak tab => move |w, event| {
             if tab.web().as_ref() != Some(w) {
                 return;
             }
+            let mut metrics=tab.metrics.get();
+            let elapsed=metrics.record(event);
+            tab.metrics.set(metrics);
             if event == LoadEvent::Started {
-                started.set(Instant::now());
                 tab.failed.set(false);
                 tab.set_title("Loading…");
             }
-            if b.timing && matches!(event, LoadEvent::Committed | LoadEvent::Finished) {
-                eprintln!(
-                    "Bomby page {event:?}: {:.1} ms",
-                    started.get().elapsed().as_secs_f64() * 1000.
-                );
+            if let Some(ms)=elapsed.filter(|_|b.timing) {
+                eprintln!("Bomby page {event:?}: {ms:.1} ms");
             }
             if event == LoadEvent::Committed {
                 w.set_zoom_level(b.profile.zoom_for(w.uri().as_deref()));

@@ -174,6 +174,9 @@ class Site(http.server.BaseHTTPRequestHandler):
             background_requested.set()
         if self.path == "/popup-request":
             popup_network.set()
+        if self.path == "/controls":
+            # Ensure responseStart is measurable even on a loopback connection.
+            time.sleep(.15)
         if self.path == "/download":
             download_requested.set()
             self.send_response(200)
@@ -758,6 +761,11 @@ def bookmarks():
     click("Reload")
     page("Controls 2")
     click("Site information and settings")
+    element("Manage site data", "push button")
+    click("Page timing")
+    element("First response", "label")
+    element("Load event complete", "label")
+    click("Back to site information")
     element("Manage site data", "push button")
     key("Escape")
     navigate(server_url + "/alpha")
