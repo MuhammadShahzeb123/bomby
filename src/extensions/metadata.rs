@@ -46,6 +46,8 @@ impl Metadata {
             "permissions",
             "action",
             "browser_action",
+            "options_ui",
+            "options_page",
             "icons",
         ] {
             if let Some(value) = manifest.get(key) {

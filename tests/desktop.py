@@ -59,6 +59,7 @@ def seed(server_url):
         db.execute("INSERT INTO urls VALUES('https://auth.example/?code=demo','Skipped',1)")
     for letter, manifest in [
         ("a", {"name": "Fixture reader", "permissions": ["storage"], "default_locale": "en",
+               "options_ui": {"page": "options.html"},
                "action": {"default_popup": "popup.html"}, "content_scripts": [
             {"matches": ["*://127.0.0.1/*"], "exclude_matches": ["*://127.0.0.1/skip*"],
              "css": ["reader.css"], "js": ["reader.js"]},
@@ -78,6 +79,17 @@ def seed(server_url):
             <link rel="stylesheet" href="popup.css">
             <p id="counter">Waiting for the script</p><script src="popup.js"></script>""")
         (dest / "popup.css").write_text("body { --popup-style: yes; }")
+        (dest / "options.html").write_text("""
+            <label>Reading preferences</label><script src="options.js"></script>""")
+        (dest / "options.js").write_text("""
+            (async () => {
+                try { await fetch("__SERVER__/popup-request", {mode: "no-cors"}); } catch {}
+                const {popup} = await browser.storage.local.get("popup");
+                if (popup === "Read 2 times" && chrome.runtime.getManifest().options_ui.page === "options.html") {
+                    await chrome.storage.local.set({color: "indigo"});
+                }
+            })();
+        """.replace("__SERVER__", server_url))
         (dest / "popup.js").write_text("""
             (async () => {
                 try { await fetch("__SERVER__/popup-request", {mode: "no-cors"}); } catch {}
@@ -347,6 +359,20 @@ def migrate():
     assert not popup_network.is_set(), "The local popup unexpectedly contacted the server"
     click("Close extension popup")
     print("The toolbar popup shared isolated extension storage and localized its message.")
+    key("ctrl+t")
+    page("New tab")
+    navigate("bomby://extensions")
+    page("Extensions")
+    click("Options for Fixture reader")
+    window("Fixture reader options")
+    wait(lambda: query("Chrome-Default", "SELECT value FROM extension_storage WHERE key='color'") ==
+         [('"indigo"',)], "offline options page with shared extension storage")
+    assert not popup_network.is_set(), "The local options page unexpectedly contacted the server"
+    click("Done")
+    page("Extensions")
+    key("ctrl+w")
+    page("Extension passed 2")
+    print("The extension options page used the same storage and stayed offline.")
     navigate(server_url + "/skip")
     page("Excluded")
     time.sleep(.5)

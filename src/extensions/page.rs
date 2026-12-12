@@ -1,11 +1,11 @@
-//! Package a constrained offline popup. Keep the approved HTML, stylesheet
+//! Package offline popups and options pages. Keep the approved HTML, stylesheet
 //! and script bytes in the extension snapshot, never a path back to Chrome.
 use super::*;
 use scraper::{Html, Selector};
 use std::path::Component;
 
 #[derive(Serialize, Deserialize)]
-pub(super) struct Popup {
+pub(super) struct LocalPage {
     html: String,
     css: Vec<String>,
     js: Vec<String>,
@@ -17,7 +17,7 @@ fn relative(parent: &Path, source: &str) -> Result<String> {
             && source.len() <= 1024
             && !source.contains([':', '?', '#', '\\', '%'])
             && !source.starts_with("//"),
-        "Popup resources must be local files"
+        "Extension page resources must be local files"
     );
     let (parent, source) = if let Some(path) = source.strip_prefix('/') {
         (Path::new(""), path)
@@ -30,20 +30,17 @@ fn relative(parent: &Path, source: &str) -> Result<String> {
             Component::Normal(name) => resolved.push(name),
             Component::CurDir => (),
             Component::ParentDir if resolved.pop() => (),
-            _ => bail!("Popup path leaves the extension folder"),
+            _ => bail!("Resource path leaves the extension folder"),
         }
     }
     resolved
         .to_str()
-        .context("Invalid popup path")
+        .context("Invalid resource path")
         .map(str::to_owned)
 }
 
-impl Popup {
-    pub fn parse(dir: &Path, action: &Value, remaining: &mut u64) -> Result<Self> {
-        let entry = action["default_popup"]
-            .as_str()
-            .context("Action requires the Chrome event API")?;
+impl LocalPage {
+    pub fn parse(dir: &Path, entry: &str, remaining: &mut u64) -> Result<Self> {
         let entry = relative(Path::new(""), entry)?;
         let source = files::text(dir, &entry, MIB.min(*remaining))?;
         *remaining -= source.len() as u64;
@@ -57,7 +54,7 @@ impl Popup {
                 .unwrap();
         for element in doc.select(&selector) {
             let tag = element.value().name();
-            ensure!(remove.len() < 64, "Too many popup resources");
+            ensure!(remove.len() < 64, "Too many page resources");
             let (path, target) = match tag {
                 "script" => {
                     ensure!(
@@ -65,12 +62,12 @@ impl Popup {
                             element.attr("type"),
                             None | Some("" | "application/javascript" | "text/javascript")
                         ),
-                        "Only classic popup scripts are supported"
+                        "Only classic scripts are supported"
                     );
                     (
                         element
                             .attr("src")
-                            .context("Inline popup scripts are not supported")?,
+                            .context("Inline scripts are not supported")?,
                         &mut js,
                     )
                 }
@@ -80,7 +77,7 @@ impl Popup {
                         .is_some_and(|v| v.eq_ignore_ascii_case("stylesheet")) =>
                 {
                     (
-                        element.attr("href").context("Missing popup stylesheet")?,
+                        element.attr("href").context("Missing stylesheet")?,
                         &mut css,
                     )
                 }
@@ -88,7 +85,7 @@ impl Popup {
                     remove.push(element.id());
                     continue;
                 }
-                _ => bail!("Unsupported popup element: {tag}"),
+                _ => bail!("Unsupported extension page element: {tag}"),
             };
             let name = relative(parent, path)?;
             let text = files::text(dir, &name, (4 * MIB).min(*remaining))?;
@@ -102,7 +99,10 @@ impl Popup {
             }
         }
         let html = doc.html();
-        ensure!(html.len() <= 2 * MIB as usize, "Popup is too large");
+        ensure!(
+            html.len() <= 2 * MIB as usize,
+            "Extension page is too large"
+        );
         Ok(Self { html, css, js })
     }
 }
@@ -120,6 +120,18 @@ impl Extension {
     }
 
     pub fn popup_view(profile: &Rc<Profile>, name: &str) -> Result<webkit2gtk::WebView> {
+        Self::page_view(profile, name, |ext| ext.popup.as_ref())
+    }
+
+    pub fn options_view(profile: &Rc<Profile>, name: &str) -> Result<webkit2gtk::WebView> {
+        Self::page_view(profile, name, |ext| ext.options.as_ref())
+    }
+
+    fn page_view(
+        profile: &Rc<Profile>,
+        name: &str,
+        select: fn(&Self) -> Option<&LocalPage>,
+    ) -> Result<webkit2gtk::WebView> {
         use gtk::prelude::*;
         use webkit2gtk::{
             FileChooserRequestExt, HardwareAccelerationPolicy, NavigationPolicyDecision,
@@ -143,11 +155,11 @@ impl Extension {
             .context("Extension is no longer enabled")?;
         let ext: Self = serde_json::from_str(&source)?;
         ensure!(ext.name == name, "Extension identity mismatch");
-        let popup = ext.popup.as_ref().context("Missing toolbar popup")?;
+        let page = select(&ext).context("The requested extension page is unavailable")?;
         let context = WebContext::new_ephemeral();
         context.set_sandbox_enabled(true);
         let manager = UserContentManager::new();
-        // A popup owns this one ephemeral document. Run its approved scripts
+        // Each view owns an ephemeral document. Run its approved scripts
         // in that document's own world so WebKit enforces connect-src, which
         // does not cover user scripts running in isolated worlds. The regular
         // browsing view and its content manager are never used here.
@@ -155,10 +167,10 @@ impl Extension {
         let installed =
             |src: &str, time| manager.add_script(&UserScript::new(src, TopFrame, time, &[], &[]));
         installed(&api, UserScriptInjectionTime::Start);
-        if !popup.css.is_empty() {
+        if !page.css.is_empty() {
             // WebKit can skip user styles on about:blank. Create text nodes
-            // in the popup document before any extension code runs.
-            let styles = serde_json::to_string(&popup.css)?;
+            // in the local document before any extension code runs.
+            let styles = serde_json::to_string(&page.css)?;
             let install = format!(
                 "for (const text of {styles}) {{
                     const style = document.createElement('style');
@@ -168,7 +180,7 @@ impl Extension {
             );
             installed(&install, UserScriptInjectionTime::End);
         }
-        for js in &popup.js {
+        for js in &page.js {
             installed(js, UserScriptInjectionTime::End);
         }
         let settings = webkit2gtk::Settings::new();
@@ -218,7 +230,7 @@ impl Extension {
         view.connect_destroy(move |_| drop(active.take()));
         let html = format!(
             r#"<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="{POLICY}">{}"#,
-            popup.html
+            page.html
         );
         view.load_html(&html, None);
         Ok(view)
@@ -236,6 +248,32 @@ mod tests {
         assert_eq!(ext.name, "Scratchpad");
         assert!(ext.storage && ext.has_popup());
         assert_eq!(ext.scripts().count(), 0);
+    }
+
+    #[test]
+    fn options_are_local_snapshots_and_use_the_current_manifest_entry() {
+        let dir = files::fixture("options");
+        fs::write(
+            dir.join("prefs.html"),
+            r#"<label>Color</label><script src="prefs.js"></script>"#,
+        )
+        .unwrap();
+        fs::write(dir.join("prefs.js"), "document.title = 'Color';").unwrap();
+        for manifest in [
+            r#"{"name":"Color","manifest_version":2,"version":"1","options_page":"prefs.html"}"#,
+            r#"{"name":"Color","manifest_version":3,"version":"1","options_ui":{"page":"prefs.html"},"options_page":"legacy.html"}"#,
+        ] {
+            fs::write(dir.join("manifest.json"), manifest).unwrap();
+            let ext = Extension::load(&dir).unwrap();
+            assert!(ext.has_options() && !ext.has_popup());
+            assert_eq!(ext.options.unwrap().js, ["document.title = 'Color';"]);
+        }
+        for entry in ["https://example.org/", "../outside", "//example.org/x"] {
+            let value = serde_json::json!({"manifest_version":3, "name":"Color", "options_ui":{"page":entry}});
+            fs::write(dir.join("manifest.json"), value.to_string()).unwrap();
+            assert!(Extension::load(&dir).is_err());
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

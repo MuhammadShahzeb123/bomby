@@ -1,12 +1,12 @@
-//! Chrome content scripts, constrained toolbar popups and selected local APIs.
+//! Chrome content scripts, offline extension pages and selected local APIs.
 //! Importing a profile never runs code. Each activation needs separate consent.
 mod metadata;
-mod popup;
+mod page;
 mod storage;
 use crate::{data::Store, files, profile::Profile};
 use anyhow::{bail, ensure, Context, Result};
 use metadata::Metadata;
-use popup::Popup;
+use page::LocalPage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::path::Path;
@@ -26,7 +26,9 @@ pub struct Extension {
     #[serde(default)]
     storage: bool,
     #[serde(default)]
-    popup: Option<Popup>,
+    popup: Option<LocalPage>,
+    #[serde(default)]
+    options: Option<LocalPage>,
     #[serde(default)]
     metadata: Option<Metadata>,
     // Preserve the on-disk representation used by Bomby 0.1 and 0.2.
@@ -237,8 +239,6 @@ impl Extension {
                 ),
                 ("externally_connectable", "Requires extension messaging"),
                 ("devtools_page", "Requires the Chrome DevTools API"),
-                ("options_page", "Requires a Chrome options page"),
-                ("options_ui", "Requires a Chrome options page"),
                 ("side_panel", "Requires the Chrome side panel"),
                 ("sandbox", "Requires extension sandbox pages"),
             ] {
@@ -271,7 +271,21 @@ impl Extension {
             let popup = m
                 .get("action")
                 .or_else(|| m.get("browser_action"))
-                .map(|config| Popup::parse(dir, config, &mut remaining))
+                .map(|config| {
+                    let entry = config["default_popup"]
+                        .as_str()
+                        .context("Action requires the Chrome event API")?;
+                    LocalPage::parse(dir, entry, &mut remaining)
+                })
+                .transpose()?;
+            let options = m
+                .get("options_ui")
+                .map(|config| &config["page"])
+                .or_else(|| m.get("options_page"))
+                .map(|path| {
+                    let entry = path.as_str().context("Missing extension options page")?;
+                    LocalPage::parse(dir, entry, &mut remaining)
+                })
                 .transpose()?;
             let scripts = match m.get("content_scripts") {
                 Some(items) => items
@@ -282,8 +296,8 @@ impl Extension {
             };
             ensure!(scripts.len() <= 32, "Too many content scripts");
             ensure!(
-                !scripts.is_empty() || popup.is_some(),
-                "No static content scripts, styles or toolbar popup"
+                !scripts.is_empty() || popup.is_some() || options.is_some(),
+                "No supported content scripts, styles or local pages"
             );
             let mut parse = |s| Script::parse(s, dir, &mut remaining);
             let first = scripts
@@ -298,6 +312,7 @@ impl Extension {
                 storage: !permissions.is_empty(),
                 metadata: Some(metadata),
                 popup,
+                options,
                 first,
                 more,
             })
@@ -320,6 +335,10 @@ impl Extension {
         self.popup.is_some()
     }
 
+    pub fn has_options(&self) -> bool {
+        self.options.is_some()
+    }
+
     pub fn features(&self) -> String {
         let mut features = Vec::new();
         if self.scripts().next().is_some() {
@@ -327,6 +346,9 @@ impl Extension {
         }
         if self.has_popup() {
             features.push("Toolbar popup");
+        }
+        if self.has_options() {
+            features.push("Options page");
         }
         if self.storage {
             features.push("Local storage");
@@ -352,6 +374,9 @@ impl Extension {
             .join("\n");
         if self.has_popup() {
             summary.push_str("\nDisplay a local toolbar popup.");
+        }
+        if self.has_options() {
+            summary.push_str("\nDisplay a local options page.");
         }
         if self.storage {
             summary.push_str("\nSave up to 10 MiB of local extension data in this profile.");

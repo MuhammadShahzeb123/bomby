@@ -80,6 +80,25 @@ fn set_enabled(b: &Browser, name: &str, active: bool) -> anyhow::Result<bool> {
     Ok(true)
 }
 
+fn options(b: &Rc<Browser>, name: &str) {
+    use webkit2gtk::WebViewExt;
+    let view = match Extension::options_view(&b.profile, name) {
+        Ok(view) => view,
+        Err(error) => return b.notify(&error.to_string()),
+    };
+    let dialog = dialogs::dialog(
+        b,
+        &format!("{name} options"),
+        &[("Done", gtk::ResponseType::Close)],
+    );
+    let (width, height) = b.window.size();
+    dialog.set_default_size((width - 72).clamp(350, 720), (height - 90).clamp(260, 560));
+    dialog.content_area().pack_start(&view, true, true, 0);
+    view.connect_close(clone!(@weak dialog => move |_| dialog.close()));
+    dialog.connect_response(|dialog, _| dialog.close());
+    dialog.show_all();
+}
+
 fn installed(b: &Rc<Browser>, pane: &gtk::Box) {
     ui::clear(pane);
     let entries = match details(b) {
@@ -101,6 +120,17 @@ fn installed(b: &Rc<Browser>, pane: &gtk::Box) {
         ui::accessible_name(&switch, &format!("Enable {name}"));
         let actions = gtk::Box::new(Horizontal, 12);
         switch.set_valign(gtk::Align::Center);
+        if ext.has_options() {
+            let edit = Button::with_label("Options");
+            ui::accessible_name(&edit, &format!("Options for {name}"));
+            edit.style_context().add_class("action");
+            switch
+                .bind_property("active", &edit, "sensitive")
+                .sync_create()
+                .build();
+            edit.connect_clicked(clone!(@weak b, @strong name => move |_| options(&b, &name)));
+            actions.add(&edit);
+        }
         let remove = ui::icon("trash", 17, "Remove extension", "");
         actions.add(&remove);
         actions.add(&switch);
