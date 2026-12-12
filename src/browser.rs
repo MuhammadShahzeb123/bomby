@@ -123,11 +123,15 @@ impl Browser {
                     b.fullscreen.set(active);
                     toolbar.set_visible(!active);
                     if active {
-                        let origin = b.current().and_then(|web| web.uri())
+                        let origin = b
+                            .current()
+                            .and_then(|web| web.uri())
                             .and_then(|uri| data::web_url(&uri))
                             .map(|url| url.origin().ascii_serialization())
                             .unwrap_or_else(|| "Bomby".into());
-                        b.notify(&format!("{origin}   ·   Press Esc or F11 to exit full screen"));
+                        b.notify(&format!(
+                            "{origin}   ·   Press Esc or F11 to exit full screen"
+                        ));
                     } else {
                         b.site_fullscreen.set(false);
                         b.notice.hide();
@@ -139,7 +143,7 @@ impl Browser {
         );
         let hold = RefCell::new(Some(b.clone()));
         b.window.connect_delete_event(
-            clone!(@weak b => @default-return glib::Propagation::Proceed, move|_,_|{
+            clone!(@weak b => @default-return glib::Propagation::Proceed, move |_, _| {
                 b.save_session();
                 glib::Propagation::Proceed
             }),
@@ -160,13 +164,15 @@ impl Browser {
         b.preferences(None);
         crate::trace(timing, "controls bound");
         let first = Cell::new(true);
-        b.window.connect_draw(clone!(@weak b => @default-return glib::Propagation::Proceed, move |_, _| {
-            if first.replace(false) {
-                crate::trace(timing, "first draw");
-                glib::idle_add_local_once(clone!(@weak b => move || b.load_initial_sites(timing)));
-            }
-            glib::Propagation::Proceed
-        }));
+        b.window.connect_draw(
+            clone!(@weak b => @default-return glib::Propagation::Proceed, move |_, _| {
+                if first.replace(false) {
+                    crate::trace(timing, "first draw");
+                    glib::idle_add_local_once(clone!(@weak b => move || b.load_initial_sites(timing)));
+                }
+                glib::Propagation::Proceed
+            }),
+        );
         if urls.is_empty() {
             b.new_tab(None);
         } else {

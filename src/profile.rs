@@ -92,7 +92,9 @@ impl Profile {
                 WebContext::new_ephemeral()
             };
             context.set_sandbox_enabled(true);
-            context.connect_download_started(glib::clone!(@weak self as profile =>move|_,d|crate::downloads::started(&profile,d)));
+            context.connect_download_started(
+                glib::clone!(@weak self as profile => move |_, d| crate::downloads::started(&profile, d)),
+            );
             let engine = Engine {
                 context,
                 settings: Settings::new(),

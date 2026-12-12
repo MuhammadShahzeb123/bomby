@@ -148,14 +148,14 @@ pub fn native(b: &Rc<Browser>) -> gtk::Box {
     field.add(&entry);
     field.add_overlay(&hint);
     field.set_overlay_pass_through(&hint, true);
-    entry.connect_changed(clone!(@weak hint =>move|e|hint.set_visible(e.text().is_empty())));
-    entry.connect_activate(clone!(@weak b=>move|e|b.navigate(&e.text())));
+    entry.connect_changed(clone!(@weak hint => move |e| hint.set_visible(e.text().is_empty())));
+    entry.connect_activate(clone!(@weak b => move |e| b.navigate(&e.text())));
     entry.connect_has_focus_notify(
-        clone!(@weak search=>move|e|ui::class(&search,"focused",e.has_focus())),
+        clone!(@weak search => move |e| ui::class(&search, "focused", e.has_focus())),
     );
     let go = ui::icon("forward", 18, "Go", "");
     go.set_widget_name("go");
-    go.connect_clicked(clone!(@weak entry=>move|_|entry.emit_activate()));
+    go.connect_clicked(clone!(@weak entry => move |_| entry.emit_activate()));
     let engines = gtk::MenuButton::new();
     engines.set_tooltip_text(Some("Choose search engine"));
     let list = gtk::Menu::new();
@@ -166,7 +166,7 @@ pub fn native(b: &Rc<Browser>) -> gtk::Box {
     engines.add(&provider);
     for &(name, _) in data::ENGINES {
         let item = gtk::MenuItem::with_label(name);
-        item.connect_activate(clone!(@weak b=>move|_|b.set("search",name)));
+        item.connect_activate(clone!(@weak b => move |_| b.set("search", name)));
         list.append(&item);
     }
     list.show_all();
@@ -208,17 +208,22 @@ pub fn native(b: &Rc<Browser>) -> gtk::Box {
         edit.set_halign(gtk::Align::End);
         edit.set_valign(gtk::Align::End);
         edit.set_tooltip_text(Some("Customize new tab"));
-        edit.connect_clicked(clone!(@weak b=>move|_|b.show_page("bomby://settings/appearance")));
+        edit.connect_clicked(
+            clone!(@weak b => move |_| b.show_page("bomby://settings/appearance")),
+        );
         overlay.add_overlay(&edit);
     }
     search.set_width_request(616);
-    area.connect_size_allocate(clone!(@weak column,@weak search=>move|_,size|{
-        let width=(size.width()-48).clamp(280,616);
-        let bottom=if size.height()<510{20}else{72};
-        if search.width_request()!=width || column.margin_bottom()!=bottom{
-            glib::idle_add_local_once(clone!(@weak search,@weak column=>move||{
-                search.set_width_request(width);column.set_margin_bottom(bottom);
-            }));
+    area.connect_size_allocate(clone!(@weak column, @weak search => move |_, size| {
+        let width = (size.width() - 48).clamp(280, 616);
+        let bottom = if size.height() < 510 { 20 } else { 72 };
+        if search.width_request() != width || column.margin_bottom() != bottom {
+            glib::idle_add_local_once(
+                clone!(@weak search, @weak column => move || {
+                    search.set_width_request(width);
+                    column.set_margin_bottom(bottom);
+                }),
+            );
         }
     }));
     overlay.add_overlay(&column);

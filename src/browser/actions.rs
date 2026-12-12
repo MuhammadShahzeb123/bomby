@@ -50,7 +50,7 @@ impl Browser {
             ("clear", "<Control><Shift>Delete"),
         ] {
             let action = gio::SimpleAction::new(name, None);
-            action.connect_activate(clone!(@weak self as b=>move|_,_|b.act(name)));
+            action.connect_activate(clone!(@weak self as b => move |_, _| b.act(name)));
             self.window.add_action(&action);
             let id = format!("win.{name}");
             let mut keys = vec![];
@@ -75,8 +75,12 @@ impl Browser {
         for number in 1..=9usize {
             let name = format!("tab-{number}");
             let action = gio::SimpleAction::new(&name, None);
-            action.connect_activate(clone!(@weak self as b=>move|_,_|{
-                let index=if number==9{b.tabs.borrow().len().saturating_sub(1)}else{number-1};
+            action.connect_activate(clone!(@weak self as b => move |_, _| {
+                let index = if number == 9 {
+                    b.tabs.borrow().len().saturating_sub(1)
+                } else {
+                    number - 1
+                };
                 b.select_index(index);
             }));
             self.window.add_action(&action);
@@ -469,7 +473,10 @@ impl Browser {
                 line.add(&label);
                 choose.set_tooltip_text(Some(&name));
                 choose.add(&line);
-                choose.connect_clicked(clone!(@weak self as b,@weak pop=>move|_|{pop.popdown();b.open_profile(&name);}));
+                choose.connect_clicked(clone!(@weak self as b, @weak pop => move |_| {
+                    pop.popdown();
+                    b.open_profile(&name);
+                }));
                 profiles.add(&choose);
             }
             if !profiles.children().is_empty() {
@@ -496,12 +503,12 @@ impl Browser {
             line.add(&ui::symbol(icon, 17));
             line.add(&ui::label(title, "body"));
             item.add(&line);
-            item.connect_clicked(clone!(@weak self as b,@weak pop=>move|_|{
+            item.connect_clicked(clone!(@weak self as b, @weak pop => move |_| {
                 pop.popdown();
-                match action{
-                    "add"=>dialogs::profiles(&b),
-                    "profiles"=>b.show_page("bomby://settings/profiles"),
-                    _=>b.act(action),
+                match action {
+                    "add" => dialogs::profiles(&b),
+                    "profiles" => b.show_page("bomby://settings/profiles"),
+                    _ => b.act(action),
                 }
             }));
             content.add(&item);

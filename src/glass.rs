@@ -38,14 +38,16 @@ pub fn build(b: &Rc<Browser>) -> gtk::Box {
     area.connect_draw(
         clone!(@weak b => @default-return glib::Propagation::Proceed, move |area, _| {
             if !queued.replace(true) {
-                glib::idle_add_local_once(clone!(@weak area, @weak b, @strong queued => move || {
-                    if area.is_mapped() {
-                        mount(&b, &area);
-                        area.show_all();
-                    } else {
-                        queued.set(false);
-                    }
-                }));
+                glib::idle_add_local_once(
+                    clone!(@weak area, @weak b, @strong queued => move || {
+                        if area.is_mapped() {
+                            mount(&b, &area);
+                            area.show_all();
+                        } else {
+                            queued.set(false);
+                        }
+                    }),
+                );
             }
             glib::Propagation::Proceed
         }),
@@ -94,33 +96,62 @@ fn mount(b: &Rc<Browser>, area: &gtk::Box) {
         true
     });
     let ready = Rc::new(Cell::new(false));
-    scripts.connect_script_message_received(Some("start"),clone!(@weak b,@weak view,@strong ready=>move|_,result|{
-        if view.uri().as_deref()!=Some("about:blank"){return;}
-        let Some(value)=result.js_value().filter(ValueExt::is_string)else{return;};
-        let msg=value.to_str();
-        match msg.as_str(){
-            "ready"=>{ready.set(true);return;}
-            "webgl"|"css"=>{if b.timing{eprintln!("Bomby glass renderer: {msg}");}return;}
-            _=>{}
-        }
-        if !view.is_mapped(){return;}
-        // Detach the local view only after WebKit's signal returns.
-        glib::idle_add_local_once(clone!(@weak b,@weak view=>move||{
-            if !view.is_mapped(){return;}
-            match msg.as_str(){
-                "appearance"=>b.show_page("bomby://settings/appearance"),
-                "bookmarks"|"history"|"extensions"|"import"|"settings"=>b.act(&msg),
-                _=>if let Some(input)=msg.strip_prefix("visit ").filter(|s|s.len()<=65536){b.navigate(input);},
+    scripts.connect_script_message_received(
+        Some("start"),
+        clone!(@weak b, @weak view, @strong ready => move |_, result| {
+            if view.uri().as_deref() != Some("about:blank") {
+                return;
             }
-        }));
-    }));
+            let Some(value) = result.js_value().filter(ValueExt::is_string) else {
+                return;
+            };
+            let msg = value.to_str();
+            match msg.as_str() {
+                "ready" => {
+                    ready.set(true);
+                    return;
+                }
+                "webgl" | "css" => {
+                    if b.timing {
+                        eprintln!("Bomby glass renderer: {msg}");
+                    }
+                    return;
+                }
+                _ => {}
+            }
+            if !view.is_mapped() {
+                return;
+            }
+            // Detach the local view only after WebKit's signal returns.
+            glib::idle_add_local_once(
+                clone!(@weak b, @weak view => move || {
+                    if !view.is_mapped() {
+                        return;
+                    }
+                    match msg.as_str() {
+                        "appearance" => b.show_page("bomby://settings/appearance"),
+                        "bookmarks" | "history" | "extensions" | "import" | "settings" => {
+                            b.act(&msg)
+                        }
+                        _ => {
+                            if let Some(input) =
+                                msg.strip_prefix("visit ").filter(|s| s.len() <= 65536)
+                            {
+                                b.navigate(input);
+                            }
+                        }
+                    }
+                }),
+            );
+        }),
+    );
     if !scripts.register_script_message_handler("start") {
         area.pack_start(&home::native(b), true, true, 0);
         return;
     }
-    let fallback = clone!(@weak b,@weak area=>move||{
+    let fallback = clone!(@weak b, @weak area => move || {
         ui::clear(&area);
-        area.pack_start(&home::native(&b),true,true,0);
+        area.pack_start(&home::native(&b), true, true, 0);
         area.show_all();
         b.notify("Liquid Glass could not start. Showing the native new tab.");
     });

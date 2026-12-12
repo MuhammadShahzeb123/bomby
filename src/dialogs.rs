@@ -82,9 +82,11 @@ pub fn profiles(b: &Rc<Browser>) {
     for (name, label) in data::profiles() {
         list.append(Some(&name), &label);
     }
-    list.connect_changed(
-        clone!(@weak entry =>move|c|if let Some(name)=c.active_id(){entry.set_text(&name)}),
-    );
+    list.connect_changed(clone!(@weak entry => move |c| {
+        if let Some(name) = c.active_id() {
+            entry.set_text(&name)
+        }
+    }));
     d.content_area().add(&list);
     d.content_area().add(&entry);
     d.show_all();
@@ -110,7 +112,8 @@ pub fn import(b: &Rc<Browser>) {
     let hold = b.window.application().unwrap().hold();
     glib::MainContext::default().spawn_local(clone!(@strong b => async move {
         let _hold = hold;
-        let result = gio::spawn_blocking(move || Store::open(Some(&dir))?.import_file(&path)).await;
+        let result =
+            gio::spawn_blocking(move || Store::open(Some(&dir))?.import_file(&path)).await;
         match result {
             Ok(Ok(counts)) => {
                 b.changed("bookmarks");
@@ -118,7 +121,10 @@ pub fn import(b: &Rc<Browser>) {
                     b.changed("language");
                     b.changed("zoom");
                 }
-                b.notify(&format!("Added {} bookmarks, {} history entries and {} settings.", counts.bookmarks, counts.history, counts.settings));
+                b.notify(&format!(
+                    "Added {} bookmarks, {} history entries and {} settings.",
+                    counts.bookmarks, counts.history, counts.settings
+                ));
             }
             Ok(Err(e)) => b.notify(&format!("Import failed · {e}")),
             Err(_) => b.notify("Import worker stopped."),
@@ -134,8 +140,18 @@ pub fn find(b: &Browser, c: webkit2gtk::FindController) {
     let entry = Entry::new();
     d.set_default_response(Yes);
     entry.set_activates_default(true);
-    entry.connect_changed(clone!(@weak c =>move|e|{
-        if e.text().is_empty(){c.search_finish()}else{c.search(&e.text(),(webkit2gtk::FindOptions::CASE_INSENSITIVE|webkit2gtk::FindOptions::WRAP_AROUND).bits(),10000)}
+    entry.connect_changed(clone!(@weak c => move |e| {
+        if e.text().is_empty() {
+            c.search_finish()
+        } else {
+            c.search(
+                &e.text(),
+                (webkit2gtk::FindOptions::CASE_INSENSITIVE
+                    | webkit2gtk::FindOptions::WRAP_AROUND)
+                    .bits(),
+                10000,
+            )
+        }
     }));
     d.content_area().add(&entry);
     d.show_all();

@@ -67,20 +67,24 @@ impl Sites {
         self.more.hide();
         self.status.set_text("Reading site data…");
         self.list.set_sensitive(false);
-        glib::MainContext::default().spawn_local(clone!(@weak self as sites, @weak b => async move {
-            let result = sites.manager.fetch_future(groups()).await;
-            sites.busy.set(false);
-            sites.list.set_sensitive(true);
-            match result {
-                Ok(mut records) => {
-                    records.retain(|d| d.name().is_some_and(|s| !s.is_empty()));
-                    records.sort_by_cached_key(|d| d.name().unwrap().to_lowercase());
-                    sites.records.replace(records);
-                    sites.refresh(&b);
+        glib::MainContext::default().spawn_local(
+            clone!(@weak self as sites, @weak b => async move {
+                let result = sites.manager.fetch_future(groups()).await;
+                sites.busy.set(false);
+                sites.list.set_sensitive(true);
+                match result {
+                    Ok(mut records) => {
+                        records.retain(|d| d.name().is_some_and(|s| !s.is_empty()));
+                        records.sort_by_cached_key(|d| d.name().unwrap().to_lowercase());
+                        sites.records.replace(records);
+                        sites.refresh(&b);
+                    }
+                    Err(_) => sites
+                        .status
+                        .set_text("Unable to read site data. Reload the page to try again."),
                 }
-                Err(_) => sites.status.set_text("Unable to read site data. Reload the page to try again."),
-            }
-        }));
+            }),
+        );
     }
 
     fn refresh(self: &Rc<Self>, b: &Rc<Browser>) {

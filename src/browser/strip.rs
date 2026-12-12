@@ -46,10 +46,10 @@ impl Strip {
             "win.close-window",
         );
         close.style_context().add_class("danger");
-        window.connect_is_maximized_notify(clone!(@weak max=>move|w|{
-            let restore=w.is_maximized();
-            ui::set_symbol(&max,if restore{"restore"}else{"maximize"},16);
-            max.set_tooltip_text(Some(if restore{"Restore"}else{"Maximize"}));
+        window.connect_is_maximized_notify(clone!(@weak max => move |w| {
+            let restore = w.is_maximized();
+            ui::set_symbol(&max, if restore { "restore" } else { "maximize" }, 16);
+            max.set_tooltip_text(Some(if restore { "Restore" } else { "Maximize" }));
         }));
         for control in [&min, &max, &close] {
             control.style_context().add_class("window-control");
@@ -229,17 +229,17 @@ impl Browser {
     pub(super) fn bind_strip(self: &Rc<Self>) {
         let last = Cell::new(0);
         self.window
-            .connect_size_allocate(clone!(@weak self as b=>move|_,size|{
-                if last.replace(size.width())!=size.width(){
-                    glib::idle_add_local_once(clone!(@weak b=>move||b.fit_tabs()));
+            .connect_size_allocate(clone!(@weak self as b => move |_, size| {
+                if last.replace(size.width()) != size.width() {
+                    glib::idle_add_local_once(clone!(@weak b => move || b.fit_tabs()));
                 }
             }));
         self.strip.viewport.connect_scroll_event(
-            clone!(@weak self as b=> @default-return glib::Propagation::Proceed,move|_,event|{
-                let step=match event.direction(){
-                    gdk::ScrollDirection::Up|gdk::ScrollDirection::Left=>-1,
-                    gdk::ScrollDirection::Down|gdk::ScrollDirection::Right=>1,
-                    _=>return glib::Propagation::Proceed,
+            clone!(@weak self as b => @default-return glib::Propagation::Proceed, move |_, event| {
+                let step = match event.direction() {
+                    gdk::ScrollDirection::Up | gdk::ScrollDirection::Left => -1,
+                    gdk::ScrollDirection::Down | gdk::ScrollDirection::Right => 1,
+                    _ => return glib::Propagation::Proceed,
                 };
                 b.cycle(step);
                 glib::Propagation::Stop
@@ -267,11 +267,11 @@ impl Browser {
         self.reveal_tab();
     }
     pub(super) fn reveal_tab(self: &Rc<Self>) {
-        glib::idle_add_local_once(clone!(@weak self as b=>move||{
-            if let Some(t)=b.active(){
-                let a=t.tag.allocation();
-                let adj=b.strip.viewport.hadjustment();
-                adj.clamp_page(a.x() as f64,(a.x()+a.width()) as f64);
+        glib::idle_add_local_once(clone!(@weak self as b => move || {
+            if let Some(t) = b.active() {
+                let a = t.tag.allocation();
+                let adj = b.strip.viewport.hadjustment();
+                adj.clamp_page(a.x() as f64, (a.x() + a.width()) as f64);
             }
         }));
     }
@@ -295,23 +295,29 @@ impl Browser {
     pub(super) fn add_tab(self: &Rc<Self>, after: Option<&Rc<Tab>>) -> Rc<Tab> {
         let tab = Tab::new();
         tab.close
-            .connect_clicked(clone!(@weak self as b,@weak tab=>move|_|b.close_tab(&tab)));
-        tab.sound.connect_clicked(
-            clone!(@weak tab=>move|_|if let Some(w)=tab.web(){w.set_is_muted(!w.is_muted());}),
-        );
+            .connect_clicked(clone!(@weak self as b, @weak tab => move |_| b.close_tab(&tab)));
+        tab.sound.connect_clicked(clone!(@weak tab => move |_| {
+            if let Some(w) = tab.web() {
+                w.set_is_muted(!w.is_muted());
+            }
+        }));
 
         tab.select
-            .connect_clicked(clone!(@weak self as b,@weak tab=>move|_|{
-                if !b.is_active(&tab){b.activate(&tab);}
+            .connect_clicked(clone!(@weak self as b, @weak tab => move |_| {
+                if !b.is_active(&tab) {
+                    b.activate(&tab);
+                }
             }));
-        tab.select.connect_button_press_event(clone!(@weak self as b,@weak tab=> @default-return glib::Propagation::Proceed,move|_,event|{
-            match event.button(){
-                2=>b.close_tab(&tab),
-                3=>b.tab_menu(&tab,event),
-                _=>return glib::Propagation::Proceed,
-            }
-            glib::Propagation::Stop
-        }));
+        tab.select.connect_button_press_event(
+            clone!(@weak self as b, @weak tab => @default-return glib::Propagation::Proceed, move |_, event| {
+                match event.button() {
+                    2 => b.close_tab(&tab),
+                    3 => b.tab_menu(&tab, event),
+                    _ => return glib::Propagation::Proceed,
+                }
+                glib::Propagation::Stop
+            }),
+        );
         // A tab owns its primary-button drag. Otherwise the native GTK
         // titlebar gesture moves the entire window before we can reorder.
         tab.drag
@@ -321,18 +327,27 @@ impl Browser {
                 gesture.set_state(gtk::EventSequenceState::Claimed);
                 b.activate(&tab);
             }));
-        tab.drag.connect_drag_update(clone!(@weak self as b, @weak tab => move |gesture, _, _| {
-            let Some(event) = gesture.last_event(gesture.current_sequence().as_ref()) else {return};
-            let Some((x,_)) = event.root_coords() else {return};
-            let Some(origin) = b.window.window().map(|w| w.origin().1) else {return};
-            let Some((left,_)) = tab.tag.translate_coordinates(&b.window, 0, 0) else {return};
-            let Some(index) = b.index(&tab) else {return};
-            let width = tab.tag.allocated_width() as f64;
-            let shift = ((x - f64::from(origin + left)) / width - 0.5).round() as isize;
-            if shift != 0 {
-                b.move_to(&tab, index.saturating_add_signed(shift));
-            }
-        }));
+        tab.drag
+            .connect_drag_update(clone!(@weak self as b, @weak tab => move |gesture, _, _| {
+                let Some(event) = gesture.last_event(gesture.current_sequence().as_ref()) else {
+                    return;
+                };
+                let Some((x, _)) = event.root_coords() else {
+                    return;
+                };
+                let Some(origin) = b.window.window().map(|w| w.origin().1) else {
+                    return;
+                };
+                let Some((left, _)) = tab.tag.translate_coordinates(&b.window, 0, 0) else {
+                    return;
+                };
+                let Some(index) = b.index(&tab) else { return };
+                let width = tab.tag.allocated_width() as f64;
+                let shift = ((x - f64::from(origin + left)) / width - 0.5).round() as isize;
+                if shift != 0 {
+                    b.move_to(&tab, index.saturating_add_signed(shift));
+                }
+            }));
         self.tabs.borrow_mut().push(tab.clone());
         self.strip.row.add(&tab.tag);
         self.stack.add(&tab.body);
@@ -442,23 +457,45 @@ impl Browser {
                 "restore" => !self.closed.borrow().is_empty(),
                 _ => true,
             });
-            item.connect_activate(clone!(@weak self as b,@weak tab=>move|_|match action{
-                "new"|"duplicate"=>{
-                    let other=b.add_tab(Some(&tab));
-                    if action=="new" {b.render_local(&other,"newtab");}
-                    else {b.render(&other,&tab.url());}
+            item.connect_activate(clone!(@weak self as b, @weak tab => move |_| match action {
+                "new" | "duplicate" => {
+                    let other = b.add_tab(Some(&tab));
+                    if action == "new" {
+                        b.render_local(&other, "newtab");
+                    } else {
+                        b.render(&other, &tab.url());
+                    }
                     b.activate(&other);
                 }
-                "pin"=>{tab.pinned.set(!tab.pinned.get());b.move_to(&tab,0);}
-                "close"=>b.close_tab(&tab),
-                "restore"=>b.act("restore"),
-                "mute"=>if let Some(w)=tab.web(){w.set_is_muted(!w.is_muted());},
-                "reload"=>if let Some(w)=tab.web(){w.reload();}else if tab.failed.get(){b.render(&tab,&tab.url());},
-                _=>{
-                    let tabs=b.tabs.borrow().clone();
-                    let from=if action=="right"{b.index(&tab).unwrap_or_default()+1}else{0};
-                    for other in tabs.into_iter().skip(from).rev(){
-                        if !other.pinned.get() && other.body!=tab.body{b.close_tab(&other);}
+                "pin" => {
+                    tab.pinned.set(!tab.pinned.get());
+                    b.move_to(&tab, 0);
+                }
+                "close" => b.close_tab(&tab),
+                "restore" => b.act("restore"),
+                "mute" => {
+                    if let Some(w) = tab.web() {
+                        w.set_is_muted(!w.is_muted());
+                    }
+                }
+                "reload" => {
+                    if let Some(w) = tab.web() {
+                        w.reload();
+                    } else if tab.failed.get() {
+                        b.render(&tab, &tab.url());
+                    }
+                }
+                _ => {
+                    let tabs = b.tabs.borrow().clone();
+                    let from = if action == "right" {
+                        b.index(&tab).unwrap_or_default() + 1
+                    } else {
+                        0
+                    };
+                    for other in tabs.into_iter().skip(from).rev() {
+                        if !other.pinned.get() && other.body != tab.body {
+                            b.close_tab(&other);
+                        }
                     }
                 }
             }));
@@ -556,23 +593,23 @@ impl Browser {
             content.add(&reopen);
         }
         pop.add(&content);
-        list.connect_row_activated(clone!(@weak self as b,@weak pop=>move|_,row|{
+        list.connect_row_activated(clone!(@weak self as b, @weak pop => move |_, row| {
             pop.popdown();
             b.select_index(row.index() as usize);
         }));
-        search.connect_changed(clone!(@weak list=>move|entry|{
+        search.connect_changed(clone!(@weak list => move |entry| {
             let query = entry.text().trim().to_lowercase();
             for (row, key) in list.children().iter().zip(&keywords) {
                 row.set_visible(key.contains(&query));
             }
         }));
-        search.connect_activate(clone!(@weak list=>move|_|{
-            if let Some(row)=list.children().into_iter().find(WidgetExt::is_visible){
+        search.connect_activate(clone!(@weak list => move |_| {
+            if let Some(row) = list.children().into_iter().find(WidgetExt::is_visible) {
                 row.activate();
             }
         }));
         search.connect_key_press_event(
-            clone!(@weak list => @default-return glib::Propagation::Proceed, move |_,event| {
+            clone!(@weak list => @default-return glib::Propagation::Proceed, move |_, event| {
                 if event.keyval() == gdk::keys::constants::Down {
                     if let Some(row) = list.children().into_iter().find(WidgetExt::is_visible) {
                         row.grab_focus();

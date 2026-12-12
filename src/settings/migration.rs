@@ -60,7 +60,7 @@ fn display(b: &Rc<Browser>, task: &Job) {
                     );
                     let open = button(&group, &report.display, &counts, "Open profile");
                     let profile = report.profile.clone();
-                    open.connect_clicked(clone!(@weak b=>move|_|b.open_profile(&profile)));
+                    open.connect_clicked(clone!(@weak b => move |_| b.open_profile(&profile)));
                     if report.extensions > 0 {
                         group.add(&message(
                             "Extensions are off until you review their access in the new profile.",
@@ -102,27 +102,38 @@ fn start(b: &Rc<Browser>, sources: Vec<Source>, options: Options) {
     let root = data::root();
     let total = sources.len();
     let held = b.window.application().unwrap().hold();
-    glib::MainContext::default().spawn_local(clone!(@strong b=>async move{
-        let _hold=held;
-        let mut imported=0;
-        for (index,source) in sources.into_iter().enumerate(){
-            let name=source.label();
-            task.status.replace(format!("Importing {} of {total}  ·  {name}",index+1));
-            display(&b,&task);
-            let dir=root.clone();
-            let result=gio::spawn_blocking(move||chrome::migrate(&dir,&source,options)).await;
-            let item=match result{
-                Ok(Ok(report))=>{imported+=1;Ok(report)},
-                Ok(Err(e))=>Err(format!("{name} · {e}")),
-                Err(_)=>Err(format!("{name} · Import worker stopped.")),
+    glib::MainContext::default().spawn_local(clone!(@strong b => async move {
+        let _hold = held;
+        let mut imported = 0;
+        for (index, source) in sources.into_iter().enumerate() {
+            let name = source.label();
+            task.status
+                .replace(format!("Importing {} of {total}  ·  {name}", index + 1));
+            display(&b, &task);
+            let dir = root.clone();
+            let result =
+                gio::spawn_blocking(move || chrome::migrate(&dir, &source, options)).await;
+            let item = match result {
+                Ok(Ok(report)) => {
+                    imported += 1;
+                    Ok(report)
+                }
+                Ok(Err(e)) => Err(format!("{name} · {e}")),
+                Err(_) => Err(format!("{name} · Import worker stopped.")),
             };
             task.results.borrow_mut().push(item);
         }
         task.running.set(false);
-        let text=if total==1 && imported==1 { "1 profile imported".to_owned() } else { format!("{imported} of {total} profiles imported") };
+        let text = if total == 1 && imported == 1 {
+            "1 profile imported".to_owned()
+        } else {
+            format!("{imported} of {total} profiles imported")
+        };
         task.status.replace(text.clone());
-        display(&b,&task);
-        if b.window.is_visible(){b.notify(&text);}
+        display(&b, &task);
+        if b.window.is_visible() {
+            b.notify(&text);
+        }
     }));
 }
 
@@ -168,20 +179,20 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
         "Current profile on this device",
         "Edit name",
     );
-    edit.connect_clicked(clone!(@weak b=>move|_|edit_name(&b)));
+    edit.connect_clicked(clone!(@weak b => move |_| edit_name(&b)));
     let add = button(
         &area,
         "Other profiles",
         "Each profile keeps its own history, settings and website data.",
         "Add or open",
     );
-    add.connect_clicked(clone!(@weak b=>move|_|dialogs::profiles(&b)));
+    add.connect_clicked(clone!(@weak b => move |_| dialogs::profiles(&b)));
     for (name, display) in data::profiles() {
         if name == b.profile.name {
             continue;
         }
         let open = button(&area, &display, &name, "Open");
-        open.connect_clicked(clone!(@weak b=>move|_|b.open_profile(&name)));
+        open.connect_clicked(clone!(@weak b => move |_| b.open_profile(&name)));
     }
     heading(pane, "Move from Chrome");
     let source = group(pane);
@@ -193,8 +204,9 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
         };
         let direct=button(&source,&text,"Add separate profiles with bookmarks, history, supported settings and disabled extensions. Sign in to sites again.","Import all profiles");
         direct.style_context().add_class("primary");
-        direct
-            .connect_clicked(clone!(@weak b=>move|_|start(&b,profiles.clone(),Options::default())));
+        direct.connect_clicked(
+            clone!(@weak b => move |_| start(&b, profiles.clone(), Options::default())),
+        );
     }
     let details = button(
         &source,
@@ -202,7 +214,7 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
         "Choose profiles, a Chrome folder or an exported file.",
         "Choose data",
     );
-    details.connect_clicked(clone!(@weak b=>move|_|b.act("import")));
+    details.connect_clicked(clone!(@weak b => move |_| b.act("import")));
     reports(b, pane);
     heading(pane, "Google services");
     let google = group(pane);
@@ -212,14 +224,16 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
         "Open Google’s website in this profile. Signing in does not connect Chrome Sync.",
         "Open sign-in",
     );
-    sign.connect_clicked(clone!(@weak b=>move|_|b.act("google")));
+    sign.connect_clicked(clone!(@weak b => move |_| b.act("google")));
     let takeout = button(
         &google,
         "Google Takeout",
         "Export Chrome bookmarks or browsing history from your account.",
         "Open Takeout",
     );
-    takeout.connect_clicked(clone!(@weak b=>move|_|b.new_tab(Some("https://takeout.google.com/"))));
+    takeout.connect_clicked(
+        clone!(@weak b => move |_| b.new_tab(Some("https://takeout.google.com/"))),
+    );
 }
 
 fn choices(buttons: &[gtk::CheckButton]) -> Options {
@@ -265,14 +279,20 @@ pub(super) fn import_page(b: &Rc<Browser>, pane: &gtk::Box) {
             "Import all profiles",
         );
         direct.style_context().add_class("primary");
-        source.connect_changed(clone!(@weak direct=>move|c|direct.set_label(if c.active()==Some(0){"Import all profiles"}else{"Import profile"})));
+        source.connect_changed(clone!(@weak direct => move |c| {
+            direct.set_label(if c.active() == Some(0) {
+                "Import all profiles"
+            } else {
+                "Import profile"
+            })
+        }));
         direct.connect_clicked(
-            clone!(@weak b,@weak source,@strong checks,@strong detected=>move|_|{
-                let profiles=match source.active().unwrap_or_default(){
-                    0=>detected.clone(),
-                    n=>vec![detected[(n-1) as usize].clone()],
+            clone!(@weak b, @weak source, @strong checks, @strong detected => move |_| {
+                let profiles = match source.active().unwrap_or_default() {
+                    0 => detected.clone(),
+                    n => vec![detected[(n - 1) as usize].clone()],
                 };
-                start(&b,profiles,choices(&checks));
+                start(&b, profiles, choices(&checks));
             }),
         );
     }
@@ -289,11 +309,13 @@ pub(super) fn import_page(b: &Rc<Browser>, pane: &gtk::Box) {
     if detected.is_empty() {
         folder.style_context().add_class("primary");
     }
-    folder.connect_clicked(clone!(@weak b=>move|_|{
-        if let Some(path)=dialogs::choose(&b,"Choose a Chrome profile or User Data folder",true){
-            match chrome::selected(&path){
-                Ok(items)=>start(&b,items,choices(&checks)),
-                Err(e)=>b.notify(&e.to_string()),
+    folder.connect_clicked(clone!(@weak b => move |_| {
+        if let Some(path) =
+            dialogs::choose(&b, "Choose a Chrome profile or User Data folder", true)
+        {
+            match chrome::selected(&path) {
+                Ok(items) => start(&b, items, choices(&checks)),
+                Err(e) => b.notify(&e.to_string()),
             }
         }
     }));
@@ -302,12 +324,14 @@ pub(super) fn import_page(b: &Rc<Browser>, pane: &gtk::Box) {
     heading(pane, "Import an export file");
     let area = group(pane);
     let file=button(&area,"Add to this profile","Choose a Google Takeout ZIP, HTML or JSON. Add bookmarks, history and supported display or language preferences. Keep local edits.","Choose file…");
-    file.connect_clicked(clone!(@weak b=>move|_|dialogs::import(&b)));
+    file.connect_clicked(clone!(@weak b => move |_| dialogs::import(&b)));
     let export = button(
         &area,
         "Get your Google data",
         "Create a Chrome export in Google Takeout.",
         "Open Takeout",
     );
-    export.connect_clicked(clone!(@weak b=>move|_|b.new_tab(Some("https://takeout.google.com/"))));
+    export.connect_clicked(
+        clone!(@weak b => move |_| b.new_tab(Some("https://takeout.google.com/"))),
+    );
 }

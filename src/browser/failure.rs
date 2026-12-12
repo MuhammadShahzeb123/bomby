@@ -64,13 +64,23 @@ impl Browser {
             panel.set_valign(gtk::Align::Center);
             panel.set_margin(28);
             panel.set_widget_name("connection-error");
-            let glyph = ui::symbol(if matches!(problem, Problem::Certificate) { "shield" } else { "warning" }, 38);
+            let glyph = ui::symbol(
+                if matches!(problem, Problem::Certificate) {
+                    "shield"
+                } else {
+                    "warning"
+                },
+                38,
+            );
             glyph.set_halign(gtk::Align::Start);
             panel.add(&glyph);
             let (title, about) = problem.details();
             panel.add(&ui::wrap(title, "section-heading"));
             if let Some(url) = url {
-                panel.add(&ui::wrap(&url.origin().ascii_serialization(), "setting-label"));
+                panel.add(&ui::wrap(
+                    &url.origin().ascii_serialization(),
+                    "setting-label",
+                ));
             }
             panel.add(&ui::wrap(about, "body"));
             if let Problem::Network(detail) = problem {
@@ -80,7 +90,7 @@ impl Browser {
             actions.set_margin_top(7);
             let back = tab.trail.available(false);
             let leave = Button::with_label(if back { "Go back" } else { "Home" });
-            leave.set_action_name(Some(if back {"win.back"} else {"win.home"}));
+            leave.set_action_name(Some(if back { "win.back" } else { "win.home" }));
             leave.style_context().add_class("action");
             actions.add(&leave);
             if tab.retry.borrow().is_some() {

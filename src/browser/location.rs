@@ -57,7 +57,8 @@ impl Location {
         entry_box.add(&address);
         entry_box.add_overlay(&hint);
         entry_box.set_overlay_pass_through(&hint, true);
-        address.connect_changed(clone!(@weak hint =>move|e|hint.set_visible(e.text().is_empty())));
+        address
+            .connect_changed(clone!(@weak hint => move |e| hint.set_visible(e.text().is_empty())));
         let site = ui::icon("search", 16, "Site information", "win.site");
         site.set_widget_name("site-info");
         let star = ui::icon("star", 18, "Bookmark this page  ·  Ctrl+D", "win.star");
@@ -152,33 +153,47 @@ impl Location {
 impl Browser {
     pub(super) fn bind_location(self: &Rc<Self>) {
         let entry = &self.location.address;
-        entry.connect_activate(clone!(@weak self as b=>move|e|{
+        entry.connect_activate(clone!(@weak self as b => move |e| {
             b.location.editing.set(false);
             b.navigate(&e.text());
         }));
-        entry.connect_has_focus_notify(clone!(@weak self as b=>move|e|{
-            ui::class(&b.location.omni,"focused",e.has_focus());
-            if e.has_focus(){b.complete_from_profile();}
-            else{b.location.editing.set(false);b.sync_location(true);}
-        }));
-        entry.connect_changed(
-            clone!(@weak self as b=>move|e|if e.has_focus(){b.location.editing.set(true);}),
-        );
-        entry.connect_key_press_event(clone!(@weak self as b=> @default-return glib::Propagation::Proceed,move|e,event|{
-            if event.keyval()==gtk::gdk::keys::constants::Escape {
+        entry.connect_has_focus_notify(clone!(@weak self as b => move |e| {
+            ui::class(&b.location.omni, "focused", e.has_focus());
+            if e.has_focus() {
+                b.complete_from_profile();
+            } else {
+                b.location.editing.set(false);
                 b.sync_location(true);
-                if let Some(web)=b.current(){web.grab_focus();}else{e.select_region(0,-1);}
-                return glib::Propagation::Stop;
             }
-            if event.keyval()==gtk::gdk::keys::constants::Return && event.state().contains(gtk::gdk::ModifierType::MOD1_MASK) {
-                let input=e.text();
-                if let Ok(url)=data::resolve(&input,&b.profile.db.get("search","Google")){
-                    b.new_tab(Some(&url));
-                }
-                return glib::Propagation::Stop;
-            }
-            glib::Propagation::Proceed
         }));
+        entry.connect_changed(clone!(@weak self as b => move |e| {
+            if e.has_focus() {
+                b.location.editing.set(true);
+            }
+        }));
+        entry.connect_key_press_event(
+            clone!(@weak self as b => @default-return glib::Propagation::Proceed, move |e, event| {
+                if event.keyval() == gtk::gdk::keys::constants::Escape {
+                    b.sync_location(true);
+                    if let Some(web) = b.current() {
+                        web.grab_focus();
+                    } else {
+                        e.select_region(0, -1);
+                    }
+                    return glib::Propagation::Stop;
+                }
+                if event.keyval() == gtk::gdk::keys::constants::Return
+                    && event.state().contains(gtk::gdk::ModifierType::MOD1_MASK)
+                {
+                    let input = e.text();
+                    if let Ok(url) = data::resolve(&input, &b.profile.db.get("search", "Google")) {
+                        b.new_tab(Some(&url));
+                    }
+                    return glib::Propagation::Stop;
+                }
+                glib::Propagation::Proceed
+            }),
+        );
         self.location
             .dismiss
             .connect_clicked(clone!(@weak self as b => move |_| {
@@ -188,18 +203,22 @@ impl Browser {
                 }
             }));
         for (btn, forward) in [(&self.location.back, false), (&self.location.forward, true)] {
-            btn.connect_button_press_event(clone!(@weak self as b => @default-return glib::Propagation::Proceed, move |_,event| {
-                if event.button()==3 {
-                    b.history_menu(forward,event);
-                    return glib::Propagation::Stop;
-                }
-                glib::Propagation::Proceed
-            }));
+            btn.connect_button_press_event(
+                clone!(@weak self as b => @default-return glib::Propagation::Proceed, move |_, event| {
+                    if event.button() == 3 {
+                        b.history_menu(forward, event);
+                        return glib::Propagation::Stop;
+                    }
+                    glib::Propagation::Proceed
+                }),
+            );
         }
         self.window.connect_button_press_event(
-            clone!(@weak self as b=> @default-return glib::Propagation::Proceed,move|_,event|{
-                match event.button(){
-                    8=>b.act("back"),9=>b.act("forward"),_=>return glib::Propagation::Proceed,
+            clone!(@weak self as b => @default-return glib::Propagation::Proceed, move |_, event| {
+                match event.button() {
+                    8 => b.act("back"),
+                    9 => b.act("forward"),
+                    _ => return glib::Propagation::Proceed,
                 }
                 glib::Propagation::Stop
             }),
@@ -243,8 +262,10 @@ impl Browser {
                 .is_ok_and(|s| s.to_lowercase().contains(query))
         });
         completion.connect_match_selected(
-            clone!(@weak self as b=> @default-return glib::Propagation::Proceed,move|_,model,iter|{
-                if let Ok(url)=model.value(iter,1).get::<String>(){b.navigate(&url);}
+            clone!(@weak self as b => @default-return glib::Propagation::Proceed, move |_, model, iter| {
+                if let Ok(url) = model.value(iter, 1).get::<String>() {
+                    b.navigate(&url);
+                }
                 glib::Propagation::Stop
             }),
         );
@@ -279,13 +300,13 @@ impl Browser {
                     menu
                 });
                 let item = gtk::MenuItem::with_label(&crate::files::clean(&name, 65));
-                item.connect_activate(clone!(@weak self as b=>move|_|b.navigate(&url)));
+                item.connect_activate(clone!(@weak self as b => move |_| b.navigate(&url)));
                 menu.append(&item);
                 item.show();
             } else if links.children().len() < 15 {
                 let link = Button::with_label(&crate::files::clean(&name, 20));
                 link.set_tooltip_text(Some(&url));
-                link.connect_clicked(clone!(@weak self as b=>move|_|b.navigate(&url)));
+                link.connect_clicked(clone!(@weak self as b => move |_| b.navigate(&url)));
                 links.add(&link);
             }
         }
@@ -431,7 +452,10 @@ impl Browser {
         }));
         content.add(&data);
         let settings = Button::with_label("Privacy and site settings");
-        settings.connect_clicked(clone!(@weak self as b,@weak pop=>move|_|{pop.popdown();b.show_page("bomby://settings/privacy");}));
+        settings.connect_clicked(clone!(@weak self as b, @weak pop => move |_| {
+            pop.popdown();
+            b.show_page("bomby://settings/privacy");
+        }));
         content.add(&settings);
         pop.add(&content);
         ui::release_on_hide(&pop);

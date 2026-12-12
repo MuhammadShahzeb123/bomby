@@ -62,94 +62,133 @@ impl Browser {
             }),
         );
         let accumulated = Cell::new(0.0);
-        web.connect_scroll_event(clone!(@weak self as b, @weak tab => @default-return glib::Propagation::Proceed, move |_, event| {
-            use gtk::gdk::{ModifierType, ScrollDirection};
-            if !event.state().contains(ModifierType::CONTROL_MASK) || !b.is_active(&tab) {
-                accumulated.set(0.0);
-                return glib::Propagation::Proceed;
-            }
-            let step = match event.direction() {
-                ScrollDirection::Up => -1.0,
-                ScrollDirection::Down => 1.0,
-                ScrollDirection::Smooth if event.is_stop() => {
+        web.connect_scroll_event(
+            clone!(@weak self as b, @weak tab => @default-return glib::Propagation::Proceed, move |_, event| {
+                use gtk::gdk::{ModifierType, ScrollDirection};
+                if !event.state().contains(ModifierType::CONTROL_MASK) || !b.is_active(&tab) {
                     accumulated.set(0.0);
-                    return glib::Propagation::Stop;
+                    return glib::Propagation::Proceed;
                 }
-                ScrollDirection::Smooth => event.delta().1 + accumulated.get(),
-                _ => return glib::Propagation::Proceed,
-            };
-            if step.abs() >= 1.0 {
-                accumulated.set(0.0);
-                b.act(if step > 0.0 { "zoom-out" } else { "zoom-in" });
-            } else {
-                accumulated.set(step);
-            }
-            glib::Propagation::Stop
-        }));
+                let step = match event.direction() {
+                    ScrollDirection::Up => -1.0,
+                    ScrollDirection::Down => 1.0,
+                    ScrollDirection::Smooth if event.is_stop() => {
+                        accumulated.set(0.0);
+                        return glib::Propagation::Stop;
+                    }
+                    ScrollDirection::Smooth => event.delta().1 + accumulated.get(),
+                    _ => return glib::Propagation::Proceed,
+                };
+                if step.abs() >= 1.0 {
+                    accumulated.set(0.0);
+                    b.act(if step > 0.0 { "zoom-out" } else { "zoom-in" });
+                } else {
+                    accumulated.set(step);
+                }
+                glib::Propagation::Stop
+            }),
+        );
         tab.content.replace(Some(web.clone()));
         navigation::Trail::watch(tab, &web);
         tab.body.pack_start(&web, true, true, 0);
-        web.connect_title_notify(clone!(@weak self as b,@weak tab=>move|w|{
-            if tab.web().as_ref()!=Some(w){return;}
+        web.connect_title_notify(clone!(@weak self as b, @weak tab => move |w| {
+            if tab.web().as_ref() != Some(w) {
+                return;
+            }
             tab.set_title(&title(w));
-            if history_enabled(&b,&tab,w) {
-                if let Some(url)=w.uri(){
-                    if let Err(e)=b.profile.db.0.execute("UPDATE pages SET title=? WHERE list='History' AND url=?",
-                        [title(w),url.to_string()]){b.notify(&e.to_string());}
+            if history_enabled(&b, &tab, w) {
+                if let Some(url) = w.uri() {
+                    if let Err(e) = b.profile.db.0.execute(
+                        "UPDATE pages SET title=? WHERE list='History' AND url=?",
+                        [title(w), url.to_string()],
+                    ) {
+                        b.notify(&e.to_string());
+                    }
                 }
             }
-            if b.is_active(&tab){b.refresh();}
+            if b.is_active(&tab) {
+                b.refresh();
+            }
         }));
-        web.connect_uri_notify(clone!(@weak self as b,@weak tab=>move|w|{
-            if b.is_active(&tab) && tab.web().as_ref()==Some(w){b.refresh();}
+        web.connect_uri_notify(clone!(@weak self as b, @weak tab => move |w| {
+            if b.is_active(&tab) && tab.web().as_ref() == Some(w) {
+                b.refresh();
+            }
         }));
-        web.connect_favicon_notify(clone!(@weak tab=>move|w|{
-            if tab.web().as_ref()!=Some(w){return;}
-            if let Some(surface)=w.favicon().and_then(|s|gtk::cairo::ImageSurface::try_from(s).ok()){
-                let (width,height)=(surface.width(),surface.height());
-                if (1..=1024).contains(&width) && (1..=1024).contains(&height){
-                    if let Some(pix)=gtk::gdk::pixbuf_get_from_surface(&surface,0,0,width,height)
-                        .and_then(|p|p.scale_simple(16,16,gtk::gdk_pixbuf::InterpType::Hyper)){
-                        tab.favicon(&pix);return;
+        web.connect_favicon_notify(clone!(@weak tab => move |w| {
+            if tab.web().as_ref() != Some(w) {
+                return;
+            }
+            if let Some(surface) = w
+                .favicon()
+                .and_then(|s| gtk::cairo::ImageSurface::try_from(s).ok())
+            {
+                let (width, height) = (surface.width(), surface.height());
+                if (1..=1024).contains(&width) && (1..=1024).contains(&height) {
+                    if let Some(pix) =
+                        gtk::gdk::pixbuf_get_from_surface(&surface, 0, 0, width, height)
+                            .and_then(|p| {
+                                p.scale_simple(16, 16, gtk::gdk_pixbuf::InterpType::Hyper)
+                            })
+                    {
+                        tab.favicon(&pix);
+                        return;
                     }
                 }
             }
             tab.icon("globe");
         }));
-        web.connect_is_muted_notify(clone!(@weak tab=>move|w|audio(&tab,w)));
-        web.connect_is_playing_audio_notify(clone!(@weak tab=>move|w|audio(&tab,w)));
-        web.connect_is_loading_notify(clone!(@weak self as b,@weak tab=>move|w|{
-            if tab.web().as_ref()!=Some(w){return;}
+        web.connect_is_muted_notify(clone!(@weak tab => move |w| audio(&tab, w)));
+        web.connect_is_playing_audio_notify(clone!(@weak tab => move |w| audio(&tab, w)));
+        web.connect_is_loading_notify(clone!(@weak self as b, @weak tab => move |w| {
+            if tab.web().as_ref() != Some(w) {
+                return;
+            }
             tab.loading(w.is_loading());
-            if b.is_active(&tab){b.progress(Some(w));}
+            if b.is_active(&tab) {
+                b.progress(Some(w));
+            }
         }));
-        web.connect_estimated_load_progress_notify(clone!(@weak self as b,@weak tab=>move|w|{
-            if tab.web().as_ref()!=Some(w){return;}
-            if b.is_active(&tab){b.progress(Some(w));}
+        web.connect_estimated_load_progress_notify(clone!(@weak self as b, @weak tab => move |w| {
+            if tab.web().as_ref() != Some(w) {
+                return;
+            }
+            if b.is_active(&tab) {
+                b.progress(Some(w));
+            }
         }));
         let started = Cell::new(Instant::now());
-        web.connect_load_changed(clone!(@weak self as b,@weak tab=>move|w,event|{
-            if tab.web().as_ref()!=Some(w){return;}
-            if event==LoadEvent::Started{
+        web.connect_load_changed(clone!(@weak self as b, @weak tab => move |w, event| {
+            if tab.web().as_ref() != Some(w) {
+                return;
+            }
+            if event == LoadEvent::Started {
                 started.set(Instant::now());
                 tab.failed.set(false);
                 tab.set_title("Loading…");
             }
-            if b.timing && matches!(event,LoadEvent::Committed | LoadEvent::Finished){
-                eprintln!("Bomby page {event:?}: {:.1} ms",started.get().elapsed().as_secs_f64()*1000.);
+            if b.timing && matches!(event, LoadEvent::Committed | LoadEvent::Finished) {
+                eprintln!(
+                    "Bomby page {event:?}: {:.1} ms",
+                    started.get().elapsed().as_secs_f64() * 1000.
+                );
             }
             if event == LoadEvent::Committed {
                 w.set_zoom_level(b.profile.zoom_for(w.uri().as_deref()));
             }
-            if event==LoadEvent::Finished{
+            if event == LoadEvent::Finished {
                 tab.set_title(&title(w));
-                if history_enabled(&b,&tab,w){
-                    if let Some(url)=w.uri().filter(|u|data::web_url(u).is_some()){
-                        if let Err(e)=b.profile.db.save(List::History,&url,&title(w)){b.notify(&e.to_string());}
+                if history_enabled(&b, &tab, w) {
+                    if let Some(url) = w.uri().filter(|u| data::web_url(u).is_some()) {
+                        if let Err(e) = b.profile.db.save(List::History, &url, &title(w)) {
+                            b.notify(&e.to_string());
+                        }
                     }
                 }
             }
-            if b.is_active(&tab){b.refresh();}
+            if b.is_active(&tab) {
+                b.refresh();
+            }
         }));
         web.connect_load_failed_with_tls_errors(
             clone!(@weak self as b, @weak tab => @default-return false, move |w, uri, _, _| {
@@ -157,52 +196,89 @@ impl Browser {
                 true
             }),
         );
-        web.connect_load_failed(clone!(@weak self as b, @weak tab => @default-return false, move |w, _, uri, error| {
-            if error.matches(NetworkError::Cancelled) || error.matches(PolicyError::FrameLoadInterruptedByPolicyChange) {
-                return false;
-            }
-            b.fail(&tab, w, uri, Problem::Network(crate::files::clean(error.message(), 200)));
-            true
-        }));
+        web.connect_load_failed(
+            clone!(@weak self as b, @weak tab => @default-return false, move |w, _, uri, error| {
+                if error.matches(NetworkError::Cancelled)
+                    || error.matches(PolicyError::FrameLoadInterruptedByPolicyChange)
+                {
+                    return false;
+                }
+                b.fail(
+                    &tab,
+                    w,
+                    uri,
+                    Problem::Network(crate::files::clean(error.message(), 200)),
+                );
+                true
+            }),
+        );
         web.connect_web_process_terminated(clone!(@weak self as b, @weak tab => move |w, _| {
             b.fail(&tab, w, &tab.url(), Problem::WebProcess);
         }));
-        web.connect_decide_policy(clone!(@weak self as b=> @default-return false,move|_,decision,_|{
-            if let Some(response)=decision.downcast_ref::<ResponsePolicyDecision>(){
-                if !response.is_mime_type_supported(){
-                    if response.is_main_frame_main_resource(){decision.download();}else{decision.ignore();}
-                    return true;
-                }
-            }
-            if let Some(nav)=decision.downcast_ref::<NavigationPolicyDecision>().and_then(|d|d.navigation_action()){
-                if nav.navigation_type()==NavigationType::LinkClicked && nav.is_user_gesture() {
-                    let mods=gtk::gdk::ModifierType::from_bits_truncate(nav.modifiers());
-                    let fresh=mods.contains(gtk::gdk::ModifierType::CONTROL_MASK)||nav.mouse_button()==2;
-                    let shift=mods.contains(gtk::gdk::ModifierType::SHIFT_MASK);
-                    if let Some(url)=nav.request().and_then(|r|r.uri()).filter(|url|data::web_url(url).is_some()){
-                        if fresh||shift{
+        web.connect_decide_policy(
+            clone!(@weak self as b => @default-return false, move |_, decision, _| {
+                if let Some(response) = decision.downcast_ref::<ResponsePolicyDecision>() {
+                    if !response.is_mime_type_supported() {
+                        if response.is_main_frame_main_resource() {
+                            decision.download();
+                        } else {
                             decision.ignore();
-                            if fresh&&shift{b.new_tab(Some(&url));}
-                            else if fresh{b.background(&url);}
-                            else{Self::open(&b.window.application().unwrap(),b.profile.clone(),vec![url.into()],None);}
-                            return true;
+                        }
+                        return true;
+                    }
+                }
+                if let Some(nav) = decision
+                    .downcast_ref::<NavigationPolicyDecision>()
+                    .and_then(|d| d.navigation_action())
+                {
+                    if nav.navigation_type() == NavigationType::LinkClicked && nav.is_user_gesture()
+                    {
+                        let mods = gtk::gdk::ModifierType::from_bits_truncate(nav.modifiers());
+                        let fresh = mods.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                            || nav.mouse_button() == 2;
+                        let shift = mods.contains(gtk::gdk::ModifierType::SHIFT_MASK);
+                        if let Some(url) = nav
+                            .request()
+                            .and_then(|r| r.uri())
+                            .filter(|url| data::web_url(url).is_some())
+                        {
+                            if fresh || shift {
+                                decision.ignore();
+                                if fresh && shift {
+                                    b.new_tab(Some(&url));
+                                } else if fresh {
+                                    b.background(&url);
+                                } else {
+                                    Self::open(
+                                        &b.window.application().unwrap(),
+                                        b.profile.clone(),
+                                        vec![url.into()],
+                                        None,
+                                    );
+                                }
+                                return true;
+                            }
                         }
                     }
                 }
-            }
-            false
-        }));
+                false
+            }),
+        );
         web.connect_create(
-            clone!(@weak self as b=> @default-return None,move|parent,action|{
-                if !action.is_user_gesture(){return None;}
-                let tab=b.add_tab(b.active().as_ref());
-                let popup=b.attach(&tab,Some(parent));
+            clone!(@weak self as b => @default-return None, move |parent, action| {
+                if !action.is_user_gesture() {
+                    return None;
+                }
+                let tab = b.add_tab(b.active().as_ref());
+                let popup = b.attach(&tab, Some(parent));
                 b.activate(&tab);
                 Some(popup.upcast())
             }),
         );
-        web.connect_close(clone!(@weak self as b,@weak tab=>move|w|{
-            if tab.web().as_ref()==Some(w){b.close_tab(&tab);}
+        web.connect_close(clone!(@weak self as b, @weak tab => move |w| {
+            if tab.web().as_ref() == Some(w) {
+                b.close_tab(&tab);
+            }
         }));
         web.show();
         web

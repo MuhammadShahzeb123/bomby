@@ -76,17 +76,24 @@ fn head(title: &str, hint: &str) -> (gtk::Box, gtk::SearchEntry) {
     slot.add_overlay(&search);
     line.pack_start(&slot, true, true, 0);
     let sidebar = title == "Settings";
-    line.connect_size_allocate(clone!(@weak search=>move|_,size|{
+    line.connect_size_allocate(clone!(@weak search => move |_, size| {
         // Keep both edges of the search input aligned with the content column.
         // An overlay keeps these margins out of the window minimum width.
-        let rail=if sidebar && size.width()>=880 {242}else{0};
-        let gutter=((size.width()-rail-730)/2).max(0);
-        let start=(gutter+rail-254).max(0);
-        let end=(gutter-21).max(0);
-        if search.margin_start()!=start || search.margin_end()!=end{
-            glib::idle_add_local_once(clone!(@weak search=>move||{
-                search.set_margin_start(start);search.set_margin_end(end);
-            }));
+        let rail = if sidebar && size.width() >= 880 {
+            242
+        } else {
+            0
+        };
+        let gutter = ((size.width() - rail - 730) / 2).max(0);
+        let start = (gutter + rail - 254).max(0);
+        let end = (gutter - 21).max(0);
+        if search.margin_start() != start || search.margin_end() != end {
+            glib::idle_add_local_once(
+                clone!(@weak search => move || {
+                    search.set_margin_start(start);
+                    search.set_margin_end(end);
+                }),
+            );
         }
     }));
     (line, search)
@@ -100,12 +107,15 @@ fn column(parent: &gtk::Box) -> gtk::Box {
     let scroll = ui::scroll(&content);
     scroll.set_widget_name("page-scroll");
     scroll.set_policy(gtk::PolicyType::External, gtk::PolicyType::Automatic);
-    scroll.connect_size_allocate(clone!(@weak content=>move|_,size|{
-        let margin=((size.width()-730)/2).max(18);
-        if content.margin_start()!=margin{
-            glib::idle_add_local_once(clone!(@weak content=>move||{
-                content.set_margin_start(margin);content.set_margin_end(margin);
-            }));
+    scroll.connect_size_allocate(clone!(@weak content => move |_, size| {
+        let margin = ((size.width() - 730) / 2).max(18);
+        if content.margin_start() != margin {
+            glib::idle_add_local_once(
+                clone!(@weak content => move || {
+                    content.set_margin_start(margin);
+                    content.set_margin_end(margin);
+                }),
+            );
         }
     }));
     parent.pack_start(&scroll, true, true, 0);
@@ -126,8 +136,12 @@ fn link(b: &Rc<Browser>, section: &Section) -> Button {
     }
     btn.add(&line);
     let key = section.key;
-    btn.connect_clicked(clone!(@weak b=>move|_|{
-        if key=="extensions"{b.act("extensions");}else{b.show_page(&format!("bomby://settings/{key}"));}
+    btn.connect_clicked(clone!(@weak b => move |_| {
+        if key == "extensions" {
+            b.act("extensions");
+        } else {
+            b.show_page(&format!("bomby://settings/{key}"));
+        }
     }));
     btn
 }
@@ -158,14 +172,18 @@ fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
     scroll.set_width_request(242);
     parent.pack_start(&scroll, false, false, 0);
     let small = std::cell::Cell::new(false);
-    parent.connect_size_allocate(clone!(@weak scroll=>move|_,size|{
-        let compact=size.width()<880;
-        if compact!=small.replace(compact){
-            glib::idle_add_local_once(clone!(@weak scroll,@strong labels=> move||{
-                scroll.set_width_request(if compact{68}else{242});
-                for label in &labels{label.set_visible(!compact);}
-                ui::class(&scroll,"condensed",compact);
-            }));
+    parent.connect_size_allocate(clone!(@weak scroll => move |_, size| {
+        let compact = size.width() < 880;
+        if compact != small.replace(compact) {
+            glib::idle_add_local_once(
+                clone!(@weak scroll, @strong labels => move || {
+                    scroll.set_width_request(if compact { 68 } else { 242 });
+                    for label in &labels {
+                        label.set_visible(!compact);
+                    }
+                    ui::class(&scroll, "condensed", compact);
+                }),
+            );
         }
     }));
 }
@@ -272,12 +290,14 @@ pub fn build(b: &Rc<Browser>, route: &str) -> gtk::Box {
     navigation(b, &body, key);
     let pane = column(&body);
     fill(b, &pane, key);
-    search.connect_search_changed(clone!(@weak pane,@weak b=>move|entry|{
-        search_results(&b,&pane,&entry.text(),key);
+    search.connect_search_changed(clone!(@weak pane, @weak b => move |entry| {
+        search_results(&b, &pane, &entry.text(), key);
     }));
     search.connect_activate(clone!(@weak b => move |entry| {
         let query = entry.text();
-        if query.trim().is_empty() {return;}
+        if query.trim().is_empty() {
+            return;
+        }
         if let Some(hit) = matching(&query).first() {
             if hit.key == "extensions" {
                 b.act("extensions");
@@ -350,7 +370,9 @@ fn toggle(
     switch.set_tooltip_text(Some(title));
     ui::accessible_name(&switch, title);
     row(area, title, description, &switch);
-    switch.connect_active_notify(clone!(@weak b=>move|s|b.set(key,if s.is_active(){"1"}else{"0"})));
+    switch.connect_active_notify(
+        clone!(@weak b => move |s| b.set(key, if s.is_active() { "1" } else { "0" })),
+    );
 }
 fn choice(
     b: &Rc<Browser>,
@@ -370,7 +392,11 @@ fn choice(
         combo.append(Some(&value), &value);
     }
     combo.set_active_id(Some(&value));
-    combo.connect_changed(clone!(@weak b=>move|c|if let Some(id)=c.active_id(){b.set(key,&id);}));
+    combo.connect_changed(clone!(@weak b => move |c| {
+        if let Some(id) = c.active_id() {
+            b.set(key, &id);
+        }
+    }));
     row(area, title, "", &combo);
     combo
 }

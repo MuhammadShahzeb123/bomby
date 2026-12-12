@@ -153,20 +153,35 @@ pub fn open(b: &Rc<Browser>, contact: bool) {
     } else {
         site.clone()
     };
-    glib::MainContext::default().spawn_local(glib::clone!(@weak b,@weak web=>async move{
-        let result=gio::spawn_blocking(move||keyring(&profile,&target,action)).await;
-        match result{
-            Ok(Ok(Some(fields)))=>{
-                if b.current().as_ref()!=Some(&web) || origin(&web).as_ref()!=Some(&site) || !b.window.is_active(){return b.notify("Site or window changed. Try again.")}
-                let args=serde_json::json!([site,contact,fields]);
-                let script=format!("({})(...{})",include_str!("fill.js"),args);
-                web.evaluate_javascript(&script,Some("bomby.form-fill"),None,gio::Cancellable::NONE,glib::clone!(@weak b =>move|result|{
-                    b.notify(if result.is_ok_and(|value|value.to_boolean()){"Form filled."}else{"No compatible form found."})
-                }));
-            },
-            Ok(Ok(None))=>b.notify("Desktop keyring updated."),
-            Ok(Err(e))=>b.notify(&e.to_string()),
-            Err(_)=>b.notify("Could not access the desktop keyring."),
+    glib::MainContext::default().spawn_local(glib::clone!(@weak b, @weak web => async move {
+        let result = gio::spawn_blocking(move || keyring(&profile, &target, action)).await;
+        match result {
+            Ok(Ok(Some(fields))) => {
+                if b.current().as_ref() != Some(&web)
+                    || origin(&web).as_ref() != Some(&site)
+                    || !b.window.is_active()
+                {
+                    return b.notify("Site or window changed. Try again.");
+                }
+                let args = serde_json::json!([site, contact, fields]);
+                let script = format!("({})(...{})", include_str!("fill.js"), args);
+                web.evaluate_javascript(
+                    &script,
+                    Some("bomby.form-fill"),
+                    None,
+                    gio::Cancellable::NONE,
+                    glib::clone!(@weak b => move |result| {
+                        b.notify(if result.is_ok_and(|value| value.to_boolean()) {
+                            "Form filled."
+                        } else {
+                            "No compatible form found."
+                        })
+                    }),
+                );
+            }
+            Ok(Ok(None)) => b.notify("Desktop keyring updated."),
+            Ok(Err(e)) => b.notify(&e.to_string()),
+            Err(_) => b.notify("Could not access the desktop keyring."),
         }
     }));
 }

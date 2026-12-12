@@ -96,7 +96,7 @@ fn appearance(b: &Rc<Browser>, pane: &gtk::Box) {
         "Open your current design in a new tab.",
         "Preview",
     );
-    preview.connect_clicked(clone!(@weak b=>move|_|b.new_tab(None)));
+    preview.connect_clicked(clone!(@weak b => move |_| b.new_tab(None)));
     let glass = gtk::Box::new(Vertical, 10);
     heading(&glass, "Liquid Glass");
     let options = group(&glass);
@@ -137,15 +137,19 @@ fn appearance(b: &Rc<Browser>, pane: &gtk::Box) {
         "Leave blank to use the new tab page.",
         &control,
     );
-    save.connect_clicked(clone!(@weak b,@weak field=>move|_|{
-        let text=field.text();
-        let value=text.trim();
-        if value.is_empty(){b.set("homepage","");}
-        else if let Some(url)=data::web_url(value){b.set("homepage",url.as_str());}
-        else{return b.notify("Use a full HTTP or HTTPS web address.");}
+    save.connect_clicked(clone!(@weak b, @weak field => move |_| {
+        let text = field.text();
+        let value = text.trim();
+        if value.is_empty() {
+            b.set("homepage", "");
+        } else if let Some(url) = data::web_url(value) {
+            b.set("homepage", url.as_str());
+        } else {
+            return b.notify("Use a full HTTP or HTTPS web address.");
+        }
         b.notify("Home page saved.");
     }));
-    field.connect_activate(clone!(@weak save=>move|_|save.emit_clicked()));
+    field.connect_activate(clone!(@weak save => move |_| save.emit_clicked()));
 }
 
 fn startup(b: &Rc<Browser>, pane: &gtk::Box) {
@@ -169,11 +173,17 @@ fn startup(b: &Rc<Browser>, pane: &gtk::Box) {
     for (index, url) in pages.iter().enumerate() {
         let remove = ui::icon("trash", 17, "Remove startup page", "");
         row(&area, url, "", &remove);
-        remove.connect_clicked(clone!(@weak b=>move|_|{
-            let mut list=b.profile.db.startup_urls().unwrap_or_default();
-            if index<list.len(){list.remove(index);}
-            if let Err(e)=b.profile.db.set_startup(&list){return b.notify(&e.to_string());}
-            if list.is_empty(){b.set("startup","new");}
+        remove.connect_clicked(clone!(@weak b => move |_| {
+            let mut list = b.profile.db.startup_urls().unwrap_or_default();
+            if index < list.len() {
+                list.remove(index);
+            }
+            if let Err(e) = b.profile.db.set_startup(&list) {
+                return b.notify(&e.to_string());
+            }
+            if list.is_empty() {
+                b.set("startup", "new");
+            }
             b.act("reload");
         }));
     }
@@ -186,15 +196,21 @@ fn startup(b: &Rc<Browser>, pane: &gtk::Box) {
     line.pack_start(&entry, true, true, 0);
     line.add(&add);
     area.add(&line);
-    add.connect_clicked(clone!(@weak b,@weak entry,@weak mode=>move|_|{
-        let Some(url)=data::web_url(entry.text().trim())else{return b.notify("Use a full HTTP or HTTPS address.");};
-        let mut list=b.profile.db.startup_urls().unwrap_or_default();
-        if !list.iter().any(|s|s==url.as_str()){list.push(url.into());}
-        if let Err(e)=b.profile.db.set_startup(&list){return b.notify(&e.to_string());}
+    add.connect_clicked(clone!(@weak b, @weak entry, @weak mode => move |_| {
+        let Some(url) = data::web_url(entry.text().trim()) else {
+            return b.notify("Use a full HTTP or HTTPS address.");
+        };
+        let mut list = b.profile.db.startup_urls().unwrap_or_default();
+        if !list.iter().any(|s| s == url.as_str()) {
+            list.push(url.into());
+        }
+        if let Err(e) = b.profile.db.set_startup(&list) {
+            return b.notify(&e.to_string());
+        }
         mode.set_active_id(Some("pages"));
         b.act("reload");
     }));
-    entry.connect_activate(clone!(@weak add=>move|_|add.emit_clicked()));
+    entry.connect_activate(clone!(@weak add => move |_| add.emit_clicked()));
 }
 
 fn privacy(b: &Rc<Browser>, pane: &gtk::Box) {
@@ -214,7 +230,7 @@ fn privacy(b: &Rc<Browser>, pane: &gtk::Box) {
             "Review visits and remove individual pages.",
             "Manage",
         );
-        history.connect_clicked(clone!(@weak b=>move|_|b.act("history")));
+        history.connect_clicked(clone!(@weak b => move |_| b.act("history")));
     }
     let cache = button(
         &area,
@@ -222,14 +238,14 @@ fn privacy(b: &Rc<Browser>, pane: &gtk::Box) {
         "Keep cookies and website sign-ins.",
         "Clear cache",
     );
-    cache.connect_clicked(clone!(@weak b=>move|_|clear(&b,true)));
+    cache.connect_clicked(clone!(@weak b => move |_| clear(&b, true)));
     let cookies = button(
         &area,
         "Cookies and site data",
         "Clearing this will sign you out of websites.",
         "Clear data",
     );
-    cookies.connect_clicked(clone!(@weak b=>move|_|clear(&b,false)));
+    cookies.connect_clicked(clone!(@weak b => move |_| clear(&b, false)));
     let sites = button(
         &area,
         "Data stored by sites",
@@ -291,23 +307,38 @@ fn default_browser(b: &Rc<Browser>, pane: &gtk::Box) {
         "Make default",
     );
     make.style_context().add_class("primary");
-    make.connect_clicked(clone!(@weak b=>move|button|{
+    make.connect_clicked(clone!(@weak b => move |button| {
         button.set_sensitive(false);
-        glib::MainContext::default().spawn_local(clone!(@weak b,@weak button=>async move{
-            let result=gio::spawn_blocking(||Command::new("xdg-settings")
-                .args(["set","default-web-browser","io.github.bomby.Browser.desktop"]).status().is_ok_and(|s|s.success())).await;
-            button.set_sensitive(true);
-            b.notify(if matches!(result,Ok(true)){"Default browser updated."}else{"Install the desktop entry, then select Bomby in your desktop settings."});
-        }));
+        glib::MainContext::default().spawn_local(
+            clone!(@weak b, @weak button => async move {
+                let result = gio::spawn_blocking(|| {
+                    Command::new("xdg-settings")
+                        .args([
+                            "set",
+                            "default-web-browser",
+                            "io.github.bomby.Browser.desktop",
+                        ])
+                        .status()
+                        .is_ok_and(|s| s.success())
+                })
+                .await;
+                button.set_sensitive(true);
+                b.notify(if matches!(result, Ok(true)) {
+                    "Default browser updated."
+                } else {
+                    "Install the desktop entry, then select Bomby in your desktop settings."
+                });
+            }),
+        );
     }));
 }
 fn downloads(b: &Rc<Browser>, pane: &gtk::Box) {
     let area = group(pane);
     let path = crate::downloads::directory(&b.profile.db);
     let change = button(&area, "Location", &path.to_string_lossy(), "Change…");
-    change.connect_clicked(clone!(@weak b=>move|_|{
-        if let Some(path)=dialogs::choose(&b,"Choose your downloads folder",true){
-            b.set("download_path",&path.to_string_lossy());
+    change.connect_clicked(clone!(@weak b => move |_| {
+        if let Some(path) = dialogs::choose(&b, "Choose your downloads folder", true) {
+            b.set("download_path", &path.to_string_lossy());
             b.act("reload");
         }
     }));
@@ -325,7 +356,7 @@ fn downloads(b: &Rc<Browser>, pane: &gtk::Box) {
         "See files saved by this profile.",
         "View downloads",
     );
-    show.connect_clicked(clone!(@weak b=>move|_|b.act("downloads")));
+    show.connect_clicked(clone!(@weak b => move |_| b.act("downloads")));
 }
 
 fn number(
@@ -341,7 +372,9 @@ fn number(
     spin.set_value(b.profile.db.get(key, "").parse::<u32>().unwrap_or(default) as f64);
     spin.set_numeric(true);
     ui::accessible_name(&spin, title);
-    spin.connect_value_changed(clone!(@weak b=>move|s|b.set(key,&s.value_as_int().to_string())));
+    spin.connect_value_changed(
+        clone!(@weak b => move |s| b.set(key, &s.value_as_int().to_string())),
+    );
     row(group, title, "", &spin);
 }
 
@@ -401,7 +434,7 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
                 "Manage hardware rendering in System.",
                 "System",
             );
-            sys.connect_clicked(clone!(@weak b=>move|_|b.show_page("bomby://settings/system")));
+            sys.connect_clicked(clone!(@weak b => move |_| b.show_page("bomby://settings/system")));
         }
         "search" => {
             let area = group(pane);
@@ -428,15 +461,16 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
             heading(pane, "Google Search");
             let area = group(pane);
             let help=button(&area,"Unusual traffic or CAPTCHA","Complete Google's verification on the page. A shared network can trigger this check. Bomby does not retry or reroute your search.","Google help");
-            help.connect_clicked(clone!(@weak b=>move|_|b.act("search-help")));
+            help.connect_clicked(clone!(@weak b => move |_| b.act("search-help")));
             let privacy = button(
                 &area,
                 "JavaScript and cookies",
                 "Google verification needs JavaScript. Review site settings if it won't load.",
                 "Site settings",
             );
-            privacy
-                .connect_clicked(clone!(@weak b=>move|_|b.show_page("bomby://settings/privacy")));
+            privacy.connect_clicked(
+                clone!(@weak b => move |_| b.show_page("bomby://settings/privacy")),
+            );
         }
         "startup" => startup(b, pane),
         "default" => default_browser(b, pane),
@@ -535,12 +569,12 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
                 "Open on Google",
             );
             passwords.connect_clicked(
-                clone!(@weak b=>move|_|b.new_tab(Some("https://passwords.google.com/"))),
+                clone!(@weak b => move |_| b.new_tab(Some("https://passwords.google.com/"))),
             );
         }
         "reset" => {
             let reset_btn=button(&group(pane),"Restore original settings","Restores browser preferences and turns off extensions. Your library, cookies and keyring entries are kept.","Reset settings");
-            reset_btn.connect_clicked(clone!(@weak b=>move|_|reset(&b)));
+            reset_btn.connect_clicked(clone!(@weak b => move |_| reset(&b)));
         }
         "about" => {
             let area = group(pane);
@@ -550,7 +584,7 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
                 "Rust desktop browser for Linux. Pages run in WebKitGTK with JavaScriptCore.",
                 "Check releases",
             );
-            release.connect_clicked(clone!(@weak b=>move|_|b.new_tab(Some("https://github.com/MuhammadShahzeb123/bomby/releases"))));
+            release.connect_clicked(clone!(@weak b => move|_|b.new_tab(Some("https://github.com/MuhammadShahzeb123/bomby/releases"))));
             area.add(&message("Preview build. Keep WebKitGTK updated through your distribution’s software updater."));
             let project = button(
                 &area,
@@ -558,7 +592,9 @@ pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
                 "Read the project documentation and third-party licenses.",
                 "View on GitHub",
             );
-            project.connect_clicked(clone!(@weak b=>move|_|b.new_tab(Some("https://github.com/MuhammadShahzeb123/bomby"))));
+            project.connect_clicked(
+                clone!(@weak b => move |_| b.new_tab(Some("https://github.com/MuhammadShahzeb123/bomby"))),
+            );
         }
         _ => {}
     }

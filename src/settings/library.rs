@@ -101,22 +101,39 @@ fn load(b: &Rc<Browser>, pane: &gtk::Box, list: Option<List>, query: &str, offse
         open.set_tooltip_text(Some(&item.value));
         open.add(&column);
         let value = item.value;
-        open.connect_clicked(clone!(@weak b,@strong value=>move|_|{
-            if list.is_some(){b.new_tab(Some(&value));}
-            else if let Some(dir)=Path::new(&value).parent(){show_folder(&b,dir);}
+        open.connect_clicked(clone!(@weak b, @strong value => move |_| {
+            if list.is_some() {
+                b.new_tab(Some(&value));
+            } else if let Some(dir) = Path::new(&value).parent() {
+                show_folder(&b, dir);
+            }
         }));
         let line = gtk::Box::new(Horizontal, 6);
         line.set_margin(7);
         line.pack_start(&open, true, true, 0);
         line.add(&ui::label(&stamp, "muted"));
         let delete = ui::icon("trash", 17, "Remove from list", "");
-        delete.connect_clicked(clone!(@weak b,@weak group,@weak line=>move|_|{
-            let result=if let Some(list)=list{b.profile.db.remove(list,Some(&value))}
-                else{b.profile.db.0.execute("DELETE FROM transfers WHERE path=?",[&value]).map(|_|()).map_err(Into::into)};
-            if let Err(e)=result{return b.notify(&e.to_string());}
+        delete.connect_clicked(clone!(@weak b, @weak group, @weak line => move |_| {
+            let result = if let Some(list) = list {
+                b.profile.db.remove(list, Some(&value))
+            } else {
+                b.profile
+                    .db
+                    .0
+                    .execute("DELETE FROM transfers WHERE path=?", [&value])
+                    .map(|_| ())
+                    .map_err(Into::into)
+            };
+            if let Err(e) = result {
+                return b.notify(&e.to_string());
+            }
             group.remove(&line);
-            if list==Some(List::Bookmarks){b.changed("bookmarks");}
-            if group.children().is_empty(){b.act("reload");}
+            if list == Some(List::Bookmarks) {
+                b.changed("bookmarks");
+            }
+            if group.children().is_empty() {
+                b.act("reload");
+            }
         }));
         line.add(&delete);
         group.add(&line);
@@ -125,10 +142,15 @@ fn load(b: &Rc<Browser>, pane: &gtk::Box, list: Option<List>, query: &str, offse
         let next = Button::with_label("Show more");
         next.style_context().add_class("action");
         let text = query.to_string();
-        next.connect_clicked(clone!(@weak b,@weak pane,@weak group=>move|button|{
+        next.connect_clicked(clone!(@weak b, @weak pane, @weak group => move |button| {
             group.remove(button);
-            let visible=pane.children().into_iter().filter_map(|w|w.downcast::<gtk::Box>().ok()).map(|g|g.children().len()).sum();
-            load(&b,&pane,list,&text,visible);
+            let visible = pane
+                .children()
+                .into_iter()
+                .filter_map(|w| w.downcast::<gtk::Box>().ok())
+                .map(|g| g.children().len())
+                .sum();
+            load(&b, &pane, list, &text, visible);
         }));
         group.add(&next);
     }
@@ -151,7 +173,7 @@ pub(super) fn render(b: &Rc<Browser>, page: &gtk::Box, route: &str) {
         if !b.profile.private() {
             let import = Button::with_label("Import bookmarks");
             import.style_context().add_class("action");
-            import.connect_clicked(clone!(@weak b=>move|_|b.act("import")));
+            import.connect_clicked(clone!(@weak b => move |_| b.act("import")));
             tools.add(&import);
         }
     } else {
@@ -159,7 +181,7 @@ pub(super) fn render(b: &Rc<Browser>, page: &gtk::Box, route: &str) {
             let open = Button::with_label("Open folder");
             open.style_context().add_class("action");
             open.connect_clicked(
-                clone!(@weak b=>move|_|show_folder(&b,&crate::downloads::directory(&b.profile.db))),
+                clone!(@weak b => move |_| show_folder(&b, &crate::downloads::directory(&b.profile.db))),
             );
             tools.add(&open);
         }
@@ -169,15 +191,27 @@ pub(super) fn render(b: &Rc<Browser>, page: &gtk::Box, route: &str) {
             "Clear history"
         });
         clear.style_context().add_class("action");
-        clear.connect_clicked(clone!(@weak b=>move|_|{
-            let sql=if list.is_none(){
-                if !dialogs::confirm(&b,"Clear download history? Files will stay on this device."){return;}
+        clear.connect_clicked(clone!(@weak b => move |_| {
+            let sql = if list.is_none() {
+                if !dialogs::confirm(
+                    &b,
+                    "Clear download history? Files will stay on this device.",
+                ) {
+                    return;
+                }
                 "DELETE FROM transfers;"
-            }else{
-                if !dialogs::confirm(&b,"Clear this profile’s history and saved startup session?"){return;}
+            } else {
+                if !dialogs::confirm(
+                    &b,
+                    "Clear this profile’s history and saved startup session?",
+                ) {
+                    return;
+                }
                 "DELETE FROM pages WHERE list='History';DELETE FROM prefs WHERE key='session';"
             };
-            if let Err(e)=b.profile.db.0.execute_batch(sql){return b.notify(&e.to_string());}
+            if let Err(e) = b.profile.db.0.execute_batch(sql) {
+                return b.notify(&e.to_string());
+            }
             b.act("reload");
         }));
         tools.add(&clear);
@@ -186,8 +220,9 @@ pub(super) fn render(b: &Rc<Browser>, page: &gtk::Box, route: &str) {
     let rows = gtk::Box::new(Vertical, 12);
     pane.add(&rows);
     load(b, &rows, list, "", 0);
-    search
-        .connect_search_changed(clone!(@weak rows,@weak b=>move|e|load(&b,&rows,list,&e.text(),0)));
+    search.connect_search_changed(
+        clone!(@weak rows, @weak b => move |e| load(&b, &rows, list, &e.text(), 0)),
+    );
 }
 
 #[test]
