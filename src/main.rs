@@ -1,8 +1,10 @@
 mod browser;
+mod chrome;
 mod data;
 mod dialogs;
 mod downloads;
 mod extensions;
+mod files;
 mod glass;
 mod home;
 mod profile;

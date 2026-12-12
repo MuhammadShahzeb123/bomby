@@ -1,5 +1,5 @@
 use anyhow::{bail, ensure, Context, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension};
 use scraper::{Html, Selector};
 use serde_json::Value;
 use std::{
@@ -31,6 +31,33 @@ pub fn profile_dir(root: &Path, name: &str) -> Result<PathBuf> {
         "Profile directories cannot be symbolic links."
     );
     Ok(dir)
+}
+
+pub fn profiles() -> Vec<(String, String)> {
+    let mut profiles = vec![];
+    for path in crate::files::subdirs(&root()).unwrap_or_default() {
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if !crate::files::regular(&path.join("browser.sqlite")) {
+            continue;
+        }
+        let label = Store::read_only(&path)
+            .map(|store| store.get("display_name", name))
+            .unwrap_or_else(|_| name.into());
+        profiles.push((name.into(), label));
+    }
+    profiles
+}
+
+pub fn valid_language(lang: &str) -> bool {
+    let mut pieces = lang.split('-');
+    pieces
+        .next()
+        .is_some_and(|s| (2..=3).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphabetic()))
+        && lang.len() <= 24
+        && pieces
+            .all(|s| (1..=8).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric()))
 }
 
 pub fn web_url(input: &str) -> Option<Url> {
@@ -110,8 +137,19 @@ impl Store {
             CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS pages(list TEXT, url TEXT, title TEXT NOT NULL, stamp INTEGER NOT NULL, PRIMARY KEY(list,url));
             CREATE INDEX IF NOT EXISTS recent ON pages(list,stamp DESC);
-            CREATE TABLE IF NOT EXISTS extensions(name TEXT PRIMARY KEY, contents TEXT NOT NULL, enabled INTEGER NOT NULL);")?;
+            CREATE TABLE IF NOT EXISTS extensions(name TEXT PRIMARY KEY, contents TEXT NOT NULL, enabled INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS bookmark_paths(url TEXT NOT NULL,folder TEXT NOT NULL,toolbar INTEGER NOT NULL,PRIMARY KEY(url,folder,toolbar));
+            CREATE TRIGGER IF NOT EXISTS remove_bookmark_paths AFTER DELETE ON pages WHEN old.list='Bookmarks'
+                BEGIN DELETE FROM bookmark_paths WHERE url=old.url; END;
+            CREATE TABLE IF NOT EXISTS transfers(path TEXT PRIMARY KEY, stamp INTEGER NOT NULL);
+            CREATE TABLE IF NOT EXISTS startup(position INTEGER PRIMARY KEY, url TEXT NOT NULL);")?;
         Ok(Self(db))
+    }
+    pub fn read_only(dir: &Path) -> Result<Self> {
+        Ok(Self(Connection::open_with_flags(
+            dir.join("browser.sqlite"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?))
     }
     pub fn get(&self, key: &str, default: &str) -> String {
         self.0
@@ -159,6 +197,46 @@ impl Store {
             Ok((r.get(0)?, r.get(1)?))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn toolbar(&self) -> Result<Vec<(String, String, String)>> {
+        let mut stmt = self.0.prepare(
+            "SELECT p.url,p.title,coalesce(b.folder,'') FROM pages p
+             LEFT JOIN bookmark_paths b ON b.url=p.url
+             WHERE p.list='Bookmarks' AND coalesce(b.toolbar,1)=1
+             ORDER BY b.rowid IS NULL, b.rowid, p.stamp DESC LIMIT 500",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn startup_urls(&self) -> Result<Vec<String>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT url FROM startup ORDER BY position LIMIT 32")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let urls = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(urls
+            .into_iter()
+            .filter(|url| web_url(url).is_some())
+            .collect())
+    }
+
+    pub fn set_startup(&self, urls: &[String]) -> Result<()> {
+        ensure!(
+            urls.len() <= 32 && urls.iter().all(|url| web_url(url).is_some()),
+            "Use up to 32 HTTP or HTTPS addresses."
+        );
+        let tx = self.0.unchecked_transaction()?;
+        tx.execute("DELETE FROM startup", [])?;
+        for (index, url) in urls.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO startup VALUES (?,?)",
+                params![index as i64, url],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn import(&self, source: &str) -> Result<(List, usize)> {

@@ -1,0 +1,700 @@
+//! User-initiated, one-way migration from local Chrome and Chromium profiles.
+//! Read only the explicit file types below. A Google web login is independent
+//! of these local files. The source profile is never opened as a Bomby profile.
+use crate::{
+    data::{self, Store},
+    extensions, files,
+};
+use anyhow::{ensure, Context, Result};
+use rusqlite::{params, Connection, OpenFlags};
+use serde::Deserialize;
+use serde_json::Value;
+use std::{
+    collections::HashSet,
+    env, fs,
+    os::unix::{ffi::OsStrExt, fs::DirBuilderExt},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use url::Url;
+
+const MIB: u64 = 1024 * 1024;
+const CHROME_EPOCH: i64 = 11_644_473_600_000_000;
+
+#[derive(Clone, Debug)]
+pub struct Source {
+    pub dir: PathBuf,
+    pub browser: &'static str,
+}
+
+impl Source {
+    pub fn folder(&self) -> &str {
+        self.dir
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Profile")
+    }
+    pub fn label(&self) -> String {
+        format!("{} · {}", self.browser, files::clean(self.folder(), 64))
+    }
+    fn fingerprint(&self) -> String {
+        glib::compute_checksum_for_data(glib::ChecksumType::Sha256, self.dir.as_os_str().as_bytes())
+            .expect("SHA256")
+            .to_string()
+    }
+    fn slug(&self) -> String {
+        let slug: String = self
+            .folder()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        format!(
+            "{}-{}",
+            self.browser.split_whitespace().next().unwrap_or("Chrome"),
+            slug.chars().take(17).collect::<String>()
+        )
+    }
+}
+
+fn looks_like_profile(path: &Path) -> bool {
+    files::directory(path)
+        && (["Preferences", "Bookmarks", "History"]
+            .iter()
+            .any(|file| files::regular(&path.join(file)))
+            || files::directory(&path.join("Extensions")))
+}
+
+fn scan_dir(path: &Path, browser: &'static str, single: bool) -> Result<Vec<Source>> {
+    ensure!(
+        files::directory(path),
+        "Select a Chrome user data folder or profile."
+    );
+    let dir = path.canonicalize()?;
+    if single && looks_like_profile(&dir) {
+        return Ok(vec![Source { dir, browser }]);
+    }
+    let mut list = Vec::new();
+    for dir in files::subdirs(&dir)? {
+        let Some(name) = dir.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        if (name == "Default"
+            || name
+                .strip_prefix("Profile ")
+                .and_then(|n| n.parse::<u32>().ok())
+                .is_some())
+            && looks_like_profile(&dir)
+        {
+            list.push(Source { dir, browser });
+        }
+    }
+    list.sort_by_key(|src| {
+        src.folder()
+            .strip_prefix("Profile ")
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(0)
+    });
+    Ok(list)
+}
+
+pub fn selected(path: &Path) -> Result<Vec<Source>> {
+    let list = scan_dir(path, "Chrome", true)?;
+    ensure!(
+        !list.is_empty(),
+        "No profiles found. Choose User Data, Default, or a Profile folder."
+    );
+    Ok(list)
+}
+
+pub fn discover() -> Vec<Source> {
+    let home = glib::home_dir();
+    let mut locations = vec![];
+    let valid_env = |key| {
+        env::var_os(key)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    if let Some(dir) = valid_env("CHROME_USER_DATA_DIR") {
+        locations.push((dir, "Chrome"));
+    }
+    let mut roots = vec![glib::user_config_dir(), home.join(".config")];
+    if let Some(dir) = valid_env("CHROME_CONFIG_HOME") {
+        roots.insert(0, dir);
+    }
+    for root in roots {
+        for (dir, browser) in [
+            ("google-chrome", "Chrome"),
+            ("google-chrome-beta", "Chrome Beta"),
+            ("google-chrome-unstable", "Chrome Dev"),
+            ("chromium", "Chromium"),
+        ] {
+            locations.push((root.join(dir), browser));
+        }
+    }
+    for (dir, browser) in [
+        ("snap/chromium/common/chromium", "Chromium"),
+        (".var/app/com.google.Chrome/config/google-chrome", "Chrome"),
+        (".var/app/org.chromium.Chromium/config/chromium", "Chromium"),
+    ] {
+        locations.push((home.join(dir), browser));
+    }
+    let mut seen = HashSet::new();
+    locations
+        .into_iter()
+        .flat_map(|(path, browser)| scan_dir(&path, browser, false).unwrap_or_default())
+        .filter(|src| seen.insert(src.dir.clone()))
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+pub struct Options {
+    pub bookmarks: bool,
+    pub history: bool,
+    pub settings: bool,
+    pub extensions: bool,
+}
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            bookmarks: true,
+            history: true,
+            settings: true,
+            extensions: true,
+        }
+    }
+}
+#[derive(Default, Debug)]
+pub struct Report {
+    pub profile: String,
+    pub display: String,
+    pub bookmarks: usize,
+    pub history: usize,
+    pub settings: usize,
+    pub extensions: usize,
+    pub issues: Vec<String>,
+}
+
+fn destination(root: &Path, source: &Source) -> Result<(String, Store)> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(root)?;
+    let key = source.fingerprint();
+    let base = source.slug();
+    let mut free = None;
+    // Keep an existing mapping even when a previous name collision disappears.
+    let mut names: Vec<_> = files::subdirs(root)?
+        .into_iter()
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            name == base
+                || name
+                    .strip_prefix(&format!("{base}-"))
+                    .is_some_and(|s| s.parse::<u16>().is_ok())
+        })
+        .collect();
+    names.sort();
+    for dir in names {
+        if files::regular(&dir.join("browser.sqlite"))
+            && Store::read_only(&dir).is_ok_and(|db| db.get("import_source", "") == key)
+        {
+            let name = dir.file_name().unwrap().to_string_lossy().to_string();
+            return Ok((name, Store::open(Some(&dir))?));
+        }
+    }
+    for n in 1..1000 {
+        let name = if n == 1 {
+            base.clone()
+        } else {
+            format!("{base}-{n}")
+        };
+        match fs::DirBuilder::new().mode(0o700).create(root.join(&name)) {
+            Ok(()) => {
+                free = Some(name);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    }
+    let name = free.context("No free profile names")?;
+    let db = Store::open(Some(&root.join(&name)))?;
+    db.set("import_source", &key)?;
+    db.set("display_name", &source.label())?;
+    Ok((name, db))
+}
+
+fn importable(raw: &str) -> Option<Url> {
+    if raw.len() > 65536 {
+        return None;
+    }
+    let url = data::web_url(raw)?;
+    // Skip common one-time authentication redirects in old browsing history.
+    if url.query_pairs().any(|(key, _)| {
+        matches!(
+            key.to_ascii_lowercase().as_str(),
+            "access_token"
+                | "id_token"
+                | "refresh_token"
+                | "samlresponse"
+                | "oauth_token"
+                | "session_token"
+                | "code"
+        )
+    }) || url
+        .fragment()
+        .is_some_and(|f| f.contains("access_token=") || f.contains("id_token="))
+    {
+        return None;
+    }
+    Some(url)
+}
+
+fn stamp(time: i64) -> i64 {
+    time.saturating_sub(CHROME_EPOCH).max(0)
+}
+
+#[derive(Deserialize)]
+struct Bookmark {
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    children: Vec<Bookmark>,
+    url: Option<String>,
+    date_added: Option<String>,
+}
+#[derive(Deserialize)]
+struct BookmarkFile {
+    roots: std::collections::BTreeMap<String, Bookmark>,
+}
+
+fn bookmarks(db: &Store, source: &Path) -> Result<usize> {
+    let file: BookmarkFile = serde_json::from_str(&files::text(source, "Bookmarks", 128 * MIB)?)?;
+    let mut insert =
+        db.0.prepare_cached("INSERT OR IGNORE INTO pages VALUES ('Bookmarks',?,?,?)")?;
+    let mut folders =
+        db.0.prepare_cached("INSERT OR IGNORE INTO bookmark_paths VALUES (?,?,?)")?;
+    let mut count = 0;
+    for (root, tree) in file.roots {
+        let bar = root == "bookmark_bar";
+        let folder = if bar {
+            String::new()
+        } else {
+            files::clean(&tree.name, 100)
+        };
+        let mut todo = vec![(tree, folder, true)];
+        while let Some((node, mut path, is_root)) = todo.pop() {
+            if let Some(url) = node.url.as_deref().and_then(importable) {
+                let time = node
+                    .date_added
+                    .and_then(|s| s.parse::<i64>().ok())
+                    .map(stamp)
+                    .unwrap_or_default();
+                count +=
+                    insert.execute(params![url.as_str(), files::clean(&node.name, 512), time])?;
+                folders.execute(params![url.as_str(), path, bar])?;
+            } else if !node.children.is_empty() {
+                if !is_root {
+                    if !path.is_empty() {
+                        path.push_str(" › ");
+                    }
+                    path.push_str(&files::clean(&node.name, 100));
+                }
+                for child in node.children.into_iter().rev() {
+                    todo.push((child, path.clone(), false));
+                }
+            }
+        }
+    }
+    Ok(count)
+}
+
+fn history(db: &Store, file: &Path) -> Result<usize> {
+    ensure!(files::regular(file), "Not a regular History database");
+    for name in ["History-wal", "History-shm", "History-journal"] {
+        let sidecar = file.with_file_name(name);
+        ensure!(
+            !sidecar.is_symlink(),
+            "Unexpected link in the History database"
+        );
+    }
+    let src = Connection::open_with_flags(
+        file,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    src.busy_timeout(Duration::from_millis(600))?;
+    src.execute_batch("PRAGMA query_only=ON;PRAGMA trusted_schema=OFF;BEGIN")?;
+    ensure!(
+        src.query_row(
+            "SELECT 1 FROM sqlite_schema WHERE name='urls' AND type='table'",
+            [],
+            |_| Ok(())
+        )
+        .is_ok(),
+        "No Chrome history table found"
+    );
+    let mut select = src.prepare(
+        "SELECT url,substr(coalesce(title,''),1,512),last_visit_time FROM urls
+         WHERE typeof(url)='text' AND length(url)<=65536 AND last_visit_time>0",
+    )?;
+    let mut rows = select.query([])?;
+    let mut insert =
+        db.0.prepare_cached("INSERT OR IGNORE INTO pages VALUES ('History',?,?,?)")?;
+    let mut count = 0;
+    while let Some(row) = rows.next()? {
+        let Some(url) = row.get_ref(0)?.as_str().ok().and_then(importable) else {
+            continue;
+        };
+        let title = files::clean(row.get_ref(1)?.as_str().unwrap_or(""), 512);
+        let date = stamp(row.get::<_, i64>(2).unwrap_or_default());
+        count += insert.execute(params![url.as_str(), title, date])?;
+    }
+    Ok(count)
+}
+
+fn provider(prefs: &Value) -> Option<&'static str> {
+    let template = &prefs["default_search_provider_data"]["template_url_data"];
+    let key = template["keyword"]
+        .as_str()
+        .or_else(|| prefs["default_search_provider"]["keyword"].as_str())?;
+    match key.trim_start_matches("www.") {
+        "google.com" => Some("Google"),
+        "duckduckgo.com" => Some("DuckDuckGo"),
+        "bing.com" => Some("Bing"),
+        "search.brave.com" | "brave.com" => Some("Brave"),
+        _ => None,
+    }
+}
+
+fn settings(db: &Store, dir: &Path) -> Result<usize> {
+    let prefs: Value = serde_json::from_str(&files::text(dir, "Preferences", 32 * MIB)?)?;
+    ensure!(prefs.is_object(), "Expected a Preferences object");
+    let mut count = 0;
+    let mut save = |key: &str, val: &str| -> Result<()> {
+        count +=
+            db.0.execute("INSERT OR IGNORE INTO prefs VALUES (?,?)", [key, val])?;
+        Ok(())
+    };
+    if let Some(name) = prefs["profile"]["name"]
+        .as_str()
+        .map(|s| files::clean(s, 64))
+        .filter(|s| !s.is_empty())
+    {
+        db.set("display_name", &name)?;
+    }
+    for (field, key) in [
+        ("/browser/show_home_button", "show_home"),
+        ("/bookmark_bar/show_on_all_tabs", "bookmarks_bar"),
+        ("/download/prompt_for_download", "ask_download"),
+        ("/browser/enable_spellchecking", "spell"),
+    ] {
+        if let Some(on) = prefs.pointer(field).and_then(Value::as_bool) {
+            save(key, if on { "1" } else { "0" })?;
+        }
+    }
+    for (field, key) in [("javascript", "js"), ("images", "images")] {
+        if let Some(state @ (1 | 2)) =
+            prefs["profile"]["default_content_setting_values"][field].as_i64()
+        {
+            save(key, if state == 1 { "1" } else { "0" })?;
+        }
+    }
+    if prefs["homepage_is_newtabpage"] != true {
+        if let Some(url) = prefs["homepage"].as_str().and_then(importable) {
+            save("homepage", url.as_str())?;
+        }
+    }
+    if let Some(engine) = provider(&prefs) {
+        save("search", engine)?;
+    }
+    let zoom = &prefs["partition"]["default_zoom_level"];
+    if let Some(level) = zoom.as_f64().or_else(|| zoom["x"].as_f64()) {
+        let percent = (100. * 1.2f64.powf(level)).round() as i32;
+        if (30..=500).contains(&percent) {
+            save("zoom", &percent.to_string())?;
+        }
+    }
+    if let Some(size @ 9..=48) = prefs["webkit"]["webprefs"]["default_font_size"].as_i64() {
+        save("font", &size.to_string())?;
+    }
+    if let Some(lang) = prefs["intl"]["selected_languages"]
+        .as_str()
+        .and_then(|value| value.split(',').next())
+        .filter(|s| data::valid_language(s))
+    {
+        save("language", lang)?;
+    }
+    if let Some(value) = prefs["session"]["restore_on_startup"].as_u64() {
+        if matches!(value, 4 | 6) {
+            let urls = prefs["session"]["startup_urls"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|s| s.as_str().and_then(importable))
+                .take(32);
+            for (position, url) in urls.enumerate() {
+                db.0.execute(
+                    "INSERT OR IGNORE INTO startup VALUES (?,?)",
+                    params![position as i64, url.as_str()],
+                )?;
+                if position == 0 {
+                    save("startup", "pages")?;
+                }
+            }
+        } else if value == 1 {
+            save("startup", "restore")?;
+        }
+    }
+    db.set("imported_preferences", "1")?;
+    Ok(count)
+}
+
+fn section(db: &Store, run: impl FnOnce() -> Result<usize>) -> Result<usize> {
+    db.0.execute_batch("SAVEPOINT section")?;
+    let result = run();
+    if result.is_err() {
+        db.0.execute_batch("ROLLBACK TO section")?;
+    }
+    db.0.execute_batch("RELEASE section")?;
+    result
+}
+
+pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report> {
+    ensure!(
+        options.history || options.bookmarks || options.extensions || options.settings,
+        "Choose at least one type of data to import."
+    );
+    ensure!(
+        looks_like_profile(&source.dir),
+        "The selected profile is no longer available."
+    );
+    let (name, db) = destination(root, source)?;
+    let mut report = Report {
+        profile: name,
+        ..Report::default()
+    };
+    let dir = &source.dir;
+    let tx = db.0.unchecked_transaction()?;
+    if options.settings
+        && !db.flag("imported_preferences", false)
+        && dir.join("Preferences").exists()
+    {
+        match section(&db, || settings(&db, dir)) {
+            Ok(n) => report.settings = n,
+            Err(e) => report.issues.push(format!("Settings skipped · {e}")),
+        }
+    }
+    report.display = db.get("display_name", &report.profile);
+    if options.bookmarks && dir.join("Bookmarks").exists() {
+        match section(&db, || bookmarks(&db, dir)) {
+            Ok(n) => report.bookmarks = n,
+            Err(e) => report.issues.push(format!("Bookmarks skipped · {e}")),
+        }
+    }
+    if options.history && dir.join("History").exists() {
+        match section(&db, || history(&db, &dir.join("History"))) {
+            Ok(n) => report.history = n,
+            Err(e) => report.issues.push(format!(
+                "History skipped · {e}. Close {} and import again.",
+                source.browser
+            )),
+        }
+    }
+    if options.extensions {
+        match extensions::scan(dir) {
+            Ok(items) => {
+                for item in items {
+                    match item.result {
+                        Ok(ext) => {
+                            if ext.stage(&db)? {
+                                report.extensions += 1;
+                            }
+                        }
+                        Err(e) => report
+                            .issues
+                            .push(format!("{} {} · {e}", item.name, item.version)),
+                    }
+                }
+            }
+            Err(e) => report.issues.push(format!("Extensions skipped · {e}")),
+        }
+    }
+    tx.commit()?;
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::data::List;
+    use serde_json::json;
+    use std::os::unix::fs::symlink;
+
+    fn fixture() -> (PathBuf, Source, PathBuf) {
+        let temp = files::fixture("chrome");
+        let dir = temp.join("Google/Default");
+        fs::create_dir_all(&dir).unwrap();
+        let prefs = json!({
+            "profile":{"name":"Work – 東京", "default_content_setting_values":{"javascript":1, "images":2}},
+            "browser":{"show_home_button":true}, "bookmark_bar":{"show_on_all_tabs":true},
+            "homepage":"https://example.org/", "homepage_is_newtabpage":false,
+            "partition":{"default_zoom_level":{"x":1.0}},
+            "intl":{"selected_languages":"de-DE,en"},
+            "session":{"restore_on_startup":4,"startup_urls":["https://news.test","chrome://apps","https://user:pw@example.org"]},
+            "default_search_provider_data":{"template_url_data":{"keyword":"duckduckgo.com"}},
+            "unused_private_data":"fixture-must-never-be-stored"
+        });
+        fs::write(dir.join("Preferences"), prefs.to_string()).unwrap();
+        let links = json!({"roots":{
+            "bookmark_bar":{"children":[{"name":"Rust","url":"https://rust-lang.org"},
+                {"name":"Tech","children":[{"name":"Tools","children":[{"name":"Git","url":"https://git-scm.com/","date_added":"13340568000000000"}]}]}]},
+            "other":{"name":"More","children":[{"name":"News","url":"https://news.test"},
+                {"name":"No","url":"javascript:alert(1)"},{"url":"https://a:b@example.org"}]}
+        }});
+        fs::write(dir.join("Bookmarks"), links.to_string()).unwrap();
+        let db = Connection::open(dir.join("History")).unwrap();
+        db.execute_batch(
+            "CREATE TABLE urls(url TEXT,title TEXT,last_visit_time INTEGER);
+           INSERT INTO urls VALUES ('https://first.example','A',13340568000000000),
+             ('https://second.example','B',13340568000000001), ('chrome://settings/','No',3),
+             ('https://redirect.test/?code=fixture-must-never-be-stored','Callback',5),
+             ('https://duplicate.test','No',0);",
+        )
+        .unwrap();
+        drop(db);
+        // Unrelated files simulate a user profile. None may appear in the target.
+        for file in ["Login Data", "Cookies", "Web Data", "Local State"] {
+            fs::write(dir.join(file), "fixture-must-never-be-stored").unwrap();
+        }
+        let dest = temp.join("profiles");
+        (
+            temp,
+            Source {
+                dir,
+                browser: "Chrome",
+            },
+            dest,
+        )
+    }
+
+    #[test]
+    fn one_click_import_preserves_folders_dates_and_user_changes() {
+        let (tmp, src, root) = fixture();
+        let before = fs::read(src.dir.join("History")).unwrap();
+        let local = data::profile_dir(&root, "Chrome-Default").unwrap();
+        Store::open(Some(&local))
+            .unwrap()
+            .set("search", "Brave")
+            .unwrap();
+        let report = migrate(&root, &src, Options::default()).unwrap();
+        assert_eq!(report.profile, "Chrome-Default-2");
+        assert_eq!(report.display, "Work – 東京");
+        assert_eq!((report.history, report.bookmarks), (2, 3));
+        assert!(report.issues.is_empty(), "{report:?}");
+        let dir = root.join(&report.profile);
+        let db = Store::open(Some(&dir)).unwrap();
+        assert_eq!(db.get("search", ""), "DuckDuckGo");
+        assert_eq!(db.get("zoom", ""), "120");
+        assert_eq!(db.get("language", ""), "de-DE");
+        assert!(!db.flag("images", true));
+        assert!(db.flag("show_home", false) && db.flag("bookmarks_bar", false));
+        assert_eq!(db.startup_urls().unwrap(), ["https://news.test/"]);
+        let items = db.toolbar().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[1].2, "Tech › Tools");
+        assert_eq!(db.pages(List::History, "", 10).unwrap()[0].1, "B");
+        assert_eq!(
+            db.0.query_row(
+                "SELECT min(stamp) FROM pages WHERE list='History'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            1_696_094_400_000_000
+        );
+        db.set("search", "Bing").unwrap();
+        db.set("display_name", "My work").unwrap();
+        db.set_startup(&["https://override.test/".into()]).unwrap();
+        fs::remove_dir_all(&local).unwrap();
+        let repeat = migrate(&root, &src, Options::default()).unwrap();
+        assert_eq!(repeat.profile, report.profile);
+        assert_eq!(repeat.display, "My work");
+        assert_eq!(db.get("search", ""), "Bing");
+        assert_eq!(db.startup_urls().unwrap(), ["https://override.test/"]);
+        assert_eq!(
+            (repeat.history, repeat.bookmarks, repeat.settings),
+            (0, 0, 0)
+        );
+        db.remove(List::Bookmarks, Some("https://git-scm.com/"))
+            .unwrap();
+        assert_eq!(db.toolbar().unwrap().len(), 1);
+        assert_eq!(before, fs::read(src.dir.join("History")).unwrap());
+        drop(db);
+        let raw = fs::read(dir.join("browser.sqlite")).unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("fixture-must-never-be-stored"));
+        assert!(!dir.join("Cookies").exists());
+        fs::remove_dir_all(tmp).unwrap();
+    }
+    #[test]
+    fn multiple_profiles_scoped_settings_and_no_symlinks() {
+        let (tmp, src, root) = fixture();
+        let parent = src.dir.parent().unwrap();
+        for name in [
+            "Profile 10",
+            "Profile 2",
+            "System Profile",
+            "Guest Profile",
+            "Profile xx",
+        ] {
+            fs::create_dir(parent.join(name)).unwrap();
+            fs::write(parent.join(name).join("Preferences"), "{}").unwrap();
+        }
+        symlink(&src.dir, parent.join("Profile 3")).unwrap();
+        let list = selected(parent).unwrap();
+        assert_eq!(
+            list.iter().map(Source::folder).collect::<Vec<_>>(),
+            ["Default", "Profile 2", "Profile 10"]
+        );
+        assert_eq!(selected(&src.dir).unwrap().len(), 1);
+        let opts = Options {
+            history: false,
+            settings: false,
+            extensions: false,
+            bookmarks: true,
+        };
+        for src in list.iter() {
+            let r = migrate(&root, src, opts).unwrap();
+            assert_eq!(r.settings + r.history + r.extensions, 0);
+        }
+        assert_eq!(files::subdirs(&root).unwrap().len(), 3);
+        let r = migrate(&root, &src, Options::default()).unwrap();
+        assert_eq!((r.history, r.bookmarks), (2, 0));
+        assert!(r.settings > 0);
+        fs::remove_dir_all(tmp).unwrap();
+    }
+    #[test]
+    fn locked_history_retains_other_sections_and_allows_retry() {
+        let (tmp, src, root) = fixture();
+        let guard = Connection::open(src.dir.join("History")).unwrap();
+        guard.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let r = migrate(&root, &src, Options::default()).unwrap();
+        assert_eq!((r.bookmarks, r.history), (3, 0));
+        assert!(r.issues[0].contains("Close Chrome"));
+        drop(guard);
+        let retry = migrate(&root, &src, Options::default()).unwrap();
+        assert_eq!((retry.bookmarks, retry.history), (0, 2));
+        fs::remove_dir_all(tmp).unwrap();
+    }
+    #[test]
+    fn malformed_sources_do_not_break_or_leak_data() {
+        let (tmp, src, root) = fixture();
+        fs::write(src.dir.join("Bookmarks"), "{").unwrap();
+        fs::remove_file(src.dir.join("History")).unwrap();
+        symlink(src.dir.join("Login Data"), src.dir.join("History")).unwrap();
+        let r = migrate(&root, &src, Options::default()).unwrap();
+        assert_eq!(r.issues.len(), 2);
+        assert!(r.settings > 0);
+        assert_eq!(r.history + r.bookmarks, 0);
+        fs::remove_dir_all(tmp).unwrap();
+    }
+}

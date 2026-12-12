@@ -375,7 +375,7 @@ pub fn extensions(b: &Rc<Browser>) {
     if response == Accept {
         if let Some(folder) = choose(b, "Open extension directory", true) {
             match Extension::load(&folder){
-                Ok(ext)=>if confirm(b,&format!("Allow {} to read and change pages on these sites? Only install code you trust.\n\n{}",ext.name,ext.matches.join("\n"))){
+                Ok(ext)=>if confirm(b,&format!("Allow {} to read and change pages on these sites? Only install code you trust.\n\n{}",ext.name,ext.scopes())){
                     if let Err(e)=ext.install(db){b.notify(&e.to_string())}else{b.notify("Installed. Reload affected pages.")}
                 },
                 Err(e)=>b.notify(&e.to_string())

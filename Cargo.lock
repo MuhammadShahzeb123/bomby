@@ -58,6 +58,7 @@ dependencies = [
  "glib",
  "gtk",
  "javascriptcore-rs",
+ "libc",
  "rusqlite",
  "scraper",
  "serde",
