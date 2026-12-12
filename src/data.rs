@@ -201,7 +201,10 @@ impl Store {
             Some(dir) => Connection::open(dir.join("browser.sqlite"))?,
             None => Connection::open_in_memory()?,
         };
+        // An upgrade must either install every required object or roll back.
+        // One transaction also avoids a separate flush for each CREATE.
         db.execute_batch("PRAGMA journal_mode=WAL;
+            BEGIN;
             CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS pages(list TEXT, url TEXT, title TEXT NOT NULL, stamp INTEGER NOT NULL, PRIMARY KEY(list,url));
             CREATE INDEX IF NOT EXISTS recent ON pages(list,stamp DESC);
@@ -210,7 +213,8 @@ impl Store {
             CREATE TRIGGER IF NOT EXISTS remove_bookmark_paths AFTER DELETE ON pages WHEN old.list='Bookmarks'
                 BEGIN DELETE FROM bookmark_paths WHERE url=old.url; END;
             CREATE TABLE IF NOT EXISTS transfers(path TEXT PRIMARY KEY, stamp INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS startup(position INTEGER PRIMARY KEY, url TEXT NOT NULL);")?;
+            CREATE TABLE IF NOT EXISTS startup(position INTEGER PRIMARY KEY, url TEXT NOT NULL);
+            COMMIT;")?;
         Ok(Self(db))
     }
     pub fn read_only(dir: &Path) -> Result<Self> {
@@ -221,7 +225,8 @@ impl Store {
     }
     pub fn get(&self, key: &str, default: &str) -> String {
         self.0
-            .query_row("SELECT value FROM prefs WHERE key=?", [key], |r| r.get(0))
+            .prepare_cached("SELECT value FROM prefs WHERE key=?")
+            .and_then(|mut query| query.query_row([key], |r| r.get(0)))
             .unwrap_or_else(|_| default.into())
     }
     pub fn flag(&self, key: &str, default: bool) -> bool {
@@ -234,11 +239,8 @@ impl Store {
     }
     pub fn contains(&self, list: List, url: &str) -> bool {
         self.0
-            .query_row(
-                "SELECT 1 FROM pages WHERE list=? AND url=?",
-                [list.title(), url],
-                |_| Ok(()),
-            )
+            .prepare_cached("SELECT 1 FROM pages WHERE list=? AND url=?")
+            .and_then(|mut query| query.query_row([list.title(), url], |_| Ok(())))
             .optional()
             .ok()
             .flatten()
@@ -260,7 +262,11 @@ impl Store {
         Ok(())
     }
     pub fn pages(&self, list: List, query: &str, limit: i64) -> Result<Vec<(String, String)>> {
-        let mut stmt=self.0.prepare("SELECT url,title FROM pages WHERE list=? AND instr(lower(title||' '||url),lower(?))>0 ORDER BY stamp DESC,rowid DESC LIMIT ?")?;
+        let mut stmt = self.0.prepare_cached(
+            "SELECT url,title FROM pages WHERE list=?1
+             AND (?2='' OR instr(lower(title||' '||url),lower(?2))>0)
+             ORDER BY stamp DESC,rowid DESC LIMIT ?3",
+        )?;
         let rows = stmt.query_map(params![list.title(), query, limit], |r| {
             Ok((r.get(0)?, r.get(1)?))
         })?;

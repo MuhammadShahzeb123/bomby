@@ -18,6 +18,7 @@ pub fn dialog(b: &Browser, title: &str, buttons: &[(&str, gtk::ResponseType)]) -
         gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
         buttons,
     );
+    b.style_popup(&d);
     if let Some(button) = d
         .widget_for_response(Accept)
         .or_else(|| d.widget_for_response(Close))
@@ -40,6 +41,13 @@ pub fn choose(b: &Browser, title: &str, folder: bool) -> Option<PathBuf> {
         },
         &[("Cancel", Cancel), ("Open", Accept)],
     );
+    d.set_local_only(true);
+    if !folder {
+        let downloads = crate::downloads::directory(&b.profile.db);
+        if downloads.is_dir() {
+            d.set_current_folder(downloads);
+        }
+    }
     let result = if d.run() == Accept {
         d.filename()
     } else {

@@ -123,6 +123,7 @@ fn appearance(b: &Rc<Browser>, pane: &gtk::Box) {
     }
     let field = Entry::new();
     field.set_placeholder_text(Some("New tab page"));
+    ui::accessible_name(&field, "Home page");
     field.set_text(&b.profile.db.get("homepage", ""));
     field.set_width_chars(22);
     let save = Button::with_label("Save");
@@ -324,6 +325,7 @@ fn number(
     let spin = gtk::SpinButton::with_range(min as f64, max as f64, step as f64);
     spin.set_value(b.profile.db.get(key, "").parse::<u32>().unwrap_or(default) as f64);
     spin.set_numeric(true);
+    ui::accessible_name(&spin, title);
     spin.connect_value_changed(clone!(@weak b=>move|s|b.set(key,&s.value_as_int().to_string())));
     row(group, title, "", &spin);
 }

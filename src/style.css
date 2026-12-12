@@ -139,3 +139,14 @@ dialog button.suggested-action { background: #175ccd; color: white; border: none
 #app-menu #menu-zoom { padding: 0 6px 0 13px; }
 #app-menu #menu-zoom button { padding: 0 6px; min-height: 30px; min-width: 41px; }
 #app-menu #menu-zoom button.icon { padding: 0; min-width: 30px; }
+
+/* Tab search and profile switcher */
+.bomby.popup entry { min-height: 36px; border-radius: 19px; padding: 0 14px; border: 1px solid; box-shadow: none; }
+.bomby.popup entry image { margin-right: 7px; }
+.bomby.popup separator { margin: 3px 9px; }
+.bomby.popup .muted { opacity: 1; }
+#open-tabs row { padding: 8px 10px 8px 12px; border-radius: 10px; }
+#open-tabs .tab-caption { font-size: 14px; font-weight: 500; }
+#open-tabs button.icon { min-width: 24px; min-height: 24px; }
+#profiles-menu #identity { padding: 8px 13px 10px; }
+#profiles-menu #avatar { min-width: 42px; min-height: 42px; border-radius: 22px; }

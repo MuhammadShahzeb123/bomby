@@ -74,6 +74,7 @@ impl Browser {
         window.set_default_size(w, h);
         window.set_icon(Some(&crate::home::logo(48)));
         window.style_context().add_class("bomby");
+        crate::trace(timing, "window created");
         let strip = Strip::new(&window);
         let location = Location::new();
         let layout = gtk::Box::new(Vertical, 0);
@@ -125,18 +126,17 @@ impl Browser {
                 });
             }
         });
+        crate::trace(timing, "toolbar ready");
         b.actions(app);
         b.bind_location();
         b.bind_strip();
         b.preferences(None);
+        crate::trace(timing, "controls bound");
         if let Some(start) = timing {
             let first = Cell::new(true);
             b.window.connect_draw(move |_, _| {
                 if first.replace(false) {
-                    eprintln!(
-                        "Bomby first draw: {:.1} ms",
-                        start.elapsed().as_secs_f64() * 1000.
-                    );
+                    crate::trace(Some(start), "first draw");
                 }
                 glib::Propagation::Proceed
             });
@@ -152,7 +152,9 @@ impl Browser {
                 }
             }
         }
+        crate::trace(timing, "tabs ready");
         b.window.show_all();
+        crate::trace(timing, "window mapped");
         if b.current().is_none() && b.active().is_some_and(|t| t.is_new()) {
             b.location.address.grab_focus();
         }
@@ -181,6 +183,23 @@ impl Browser {
             let _ = self.profile.db.set("session", &value);
         }
     }
+    pub(crate) fn style_popup(&self, widget: &impl IsA<gtk::Widget>) {
+        ui::class(widget, "bomby", true);
+        ui::class(widget, "popup", true);
+        ui::class(
+            widget,
+            "dark",
+            self.window.style_context().has_class("dark"),
+        );
+    }
+
+    fn popup(&self, anchor: &impl IsA<gtk::Widget>) -> gtk::Popover {
+        let pop = gtk::Popover::new(Some(anchor));
+        pop.set_position(gtk::PositionType::Bottom);
+        self.style_popup(&pop);
+        pop
+    }
+
     pub fn notify(&self, text: &str) {
         self.notice.set_text(text);
         self.notice.show();
@@ -332,12 +351,8 @@ impl Browser {
             .find(|t| t.local.borrow().split('/').next() == Some(base))
             .cloned();
         if let Some(tab) = existing {
-            if *tab.local.borrow() != key
-                || matches!(key, "history" | "bookmarks" | "downloads" | "extensions")
-            {
-                tab.trail.navigate(&tab, route);
-                self.render_local(&tab, key);
-            }
+            tab.trail.navigate(&tab, route);
+            self.render_local(&tab, key);
             self.activate(&tab);
         } else {
             self.new_tab(Some(route));

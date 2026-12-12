@@ -119,7 +119,7 @@ fn start(b: &Rc<Browser>, sources: Vec<Source>, options: Options) {
             task.results.borrow_mut().push(item);
         }
         task.running.set(false);
-        let text=format!("{imported} of {total} profiles imported");
+        let text=if total==1 && imported==1 { "1 profile imported".to_owned() } else { format!("{imported} of {total} profiles imported") };
         task.status.replace(text.clone());
         display(&b,&task);
         if b.window.is_visible(){b.notify(&text);}
@@ -187,7 +187,10 @@ pub(super) fn profiles(b: &Rc<Browser>, pane: &gtk::Box) {
     let source = group(pane);
     let profiles = chrome::discover();
     if !profiles.is_empty() {
-        let text = format!("{} local profiles found", profiles.len());
+        let text = match profiles.len() {
+            1 => "1 local profile found".to_owned(),
+            n => format!("{n} local profiles found"),
+        };
         let direct=button(&source,&text,"Add separate profiles with bookmarks, history, supported settings and disabled extensions. Sign in to sites again.","Import all profiles");
         direct.style_context().add_class("primary");
         direct

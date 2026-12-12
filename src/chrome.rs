@@ -219,8 +219,10 @@ fn destination(root: &Path, source: &Source) -> Result<(String, Store)> {
     }
     let name = free.context("No free profile names")?;
     let db = Store::open(Some(&root.join(&name)))?;
+    let tx = db.0.unchecked_transaction()?;
     db.set("import_source", &key)?;
     db.set("display_name", &source.label())?;
+    tx.commit()?;
     Ok((name, db))
 }
 

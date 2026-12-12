@@ -64,6 +64,7 @@ fn head(title: &str, hint: &str) -> (gtk::Box, gtk::SearchEntry) {
     line.add(&name);
     let search = gtk::SearchEntry::new();
     search.set_placeholder_text(Some(hint));
+    ui::accessible_name(&search, hint);
     search.set_width_chars(10);
     search.set_valign(gtk::Align::Center);
     let slot = gtk::Overlay::new();
@@ -159,36 +160,71 @@ fn navigation(b: &Rc<Browser>, parent: &gtk::Box, current: &str) {
         }
     }));
 }
+fn matching(query: &str) -> Vec<&'static Section> {
+    let query = query.trim().to_lowercase();
+    let mut matches: Vec<_> = SECTIONS
+        .iter()
+        .filter(|section| {
+            let text = format!("{} {}", section.title, section.terms).to_lowercase();
+            query.split_whitespace().all(|word| text.contains(word))
+        })
+        .collect();
+    matches.sort_by_key(|section| {
+        let title = section.title.to_lowercase();
+        (!title.starts_with(&query), !title.contains(&query))
+    });
+    matches
+}
+
 fn search_results(b: &Rc<Browser>, pane: &gtk::Box, query: &str, current: &str) {
     ui::clear(pane);
-    let tokens: Vec<_> = query.split_whitespace().map(str::to_lowercase).collect();
-    if tokens.is_empty() {
+    if query.trim().is_empty() {
         fill(b, pane, current);
         return;
     }
     pane.add(&ui::label("Search results", "section-heading"));
     let list = group(pane);
-    let mut found = false;
-    for section in SECTIONS {
-        let text = format!("{} {}", section.title, section.terms).to_lowercase();
-        if tokens.iter().all(|word| text.contains(word)) {
-            let btn = link(b, section);
-            if let Some(child) = btn.child() {
-                btn.remove(&child);
-            }
-            let arrow = ui::symbol("right", 17);
-            btn.add(&line(section.title, section.terms, &arrow));
-            btn.style_context().add_class("search-result");
-            list.add(&btn);
-            found = true;
+    for section in matching(query) {
+        let btn = link(b, section);
+        if let Some(child) = btn.child() {
+            btn.remove(&child);
         }
+        let arrow = ui::symbol("right", 17);
+        btn.add(&line(section.title, section.terms, &arrow));
+        btn.style_context().add_class("search-result");
+        ui::accessible_name(&btn, section.title);
+        list.add(&btn);
     }
-    if !found {
+    if list.children().is_empty() {
         list.add(&message(
             "No matching settings. Try a word like cookies, startup or zoom.",
         ));
     }
     pane.show_all();
+}
+
+pub fn focus_search(area: &impl IsA<gtk::Container>) -> bool {
+    for child in area.children() {
+        if let Some(field) = child.downcast_ref::<gtk::SearchEntry>() {
+            field.grab_focus();
+            field.select_region(0, -1);
+            return true;
+        }
+        if let Some(group) = child.downcast_ref::<gtk::Container>() {
+            if focus_search(group) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[test]
+fn settings_search_ranks_titles_before_descriptions() {
+    assert_eq!(matching("Extensions")[0].key, "extensions");
+    assert_eq!(matching("hardware ACCELERATION")[0].key, "system");
+    assert_eq!(matching("cookies")[0].key, "privacy");
+    assert_eq!(matching("import")[0].key, "import");
 }
 fn fill(b: &Rc<Browser>, pane: &gtk::Box, key: &str) {
     if let Some(section) = SECTIONS.iter().find(|s| s.key == key) {
@@ -228,6 +264,17 @@ pub fn build(b: &Rc<Browser>, route: &str) -> gtk::Box {
     fill(b, &pane, key);
     search.connect_search_changed(clone!(@weak pane,@weak b=>move|entry|{
         search_results(&b,&pane,&entry.text(),key);
+    }));
+    search.connect_activate(clone!(@weak b => move |entry| {
+        let query = entry.text();
+        if query.trim().is_empty() {return;}
+        if let Some(hit) = matching(&query).first() {
+            if hit.key == "extensions" {
+                b.act("extensions");
+            } else {
+                b.show_page(&format!("bomby://settings/{}", hit.key));
+            }
+        }
     }));
     search.connect_stop_search(|entry| entry.set_text(""));
     page.pack_start(&body, true, true, 0);
@@ -291,6 +338,7 @@ fn toggle(
     let switch = gtk::Switch::new();
     switch.set_active(b.profile.db.flag(key, default));
     switch.set_tooltip_text(Some(title));
+    ui::accessible_name(&switch, title);
     row(area, title, description, &switch);
     switch.connect_active_notify(clone!(@weak b=>move|s|b.set(key,if s.is_active(){"1"}else{"0"})));
 }
@@ -303,6 +351,7 @@ fn choice(
     choices: &[(&str, &str)],
 ) -> gtk::ComboBoxText {
     let combo = gtk::ComboBoxText::new();
+    ui::accessible_name(&combo, title);
     let value = b.profile.db.get(key, default);
     for &(id, label) in choices {
         combo.append(Some(id), label);

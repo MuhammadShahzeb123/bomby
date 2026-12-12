@@ -157,6 +157,13 @@ impl Browser {
                     "1"
                 },
             ),
+            "find" if self.current().is_none() => {
+                if let Some(tab) = self.active() {
+                    if !settings::focus_search(&tab.body) {
+                        self.act("focus");
+                    }
+                }
+            }
             "vault" | "contact" if self.current().is_none() => {
                 self.show_page("bomby://settings/autofill")
             }
@@ -252,10 +259,8 @@ impl Browser {
     }
 
     fn app_menu(self: &Rc<Self>) {
-        let pop = gtk::Popover::new(Some(&self.location.menu));
-        pop.set_position(gtk::PositionType::Bottom);
+        let pop = self.popup(&self.location.menu);
         pop.set_widget_name("app-menu");
-        pop.style_context().add_class("bomby");
         let body = gtk::Box::new(Vertical, 0);
         body.set_width_request(306);
         let scroll = ui::scroll(&body);
@@ -350,7 +355,8 @@ impl Browser {
             item.add(&line);
             item.style_context().add_class("command");
             item.set_sensitive(match name {
-                "find" | "print" | "mute" | "inspect" => web.is_some(),
+                "print" | "mute" | "inspect" => web.is_some(),
+                "find" => self.active().is_some_and(|tab| !tab.is_new()),
                 "restore" => !self.closed.borrow().is_empty(),
                 _ => true,
             });
@@ -398,13 +404,48 @@ impl Browser {
     }
 
     fn profile_menu(self: &Rc<Self>) {
-        let pop = gtk::Popover::new(Some(&self.location.account));
-        let content = gtk::Box::new(Vertical, 6);
-        content.set_margin(12);
-        content.set_width_request(256);
-        content.add(&ui::wrap(&self.profile.display(), "heading"));
-        if !self.profile.private() {
-            content.add(&ui::label("Current profile", "muted"));
+        let pop = self.popup(&self.location.account);
+        pop.set_widget_name("profiles-menu");
+        let content = gtk::Box::new(Vertical, 4);
+        content.set_margin(6);
+        content.set_width_request(264);
+        let card = gtk::Box::new(Horizontal, 13);
+        card.set_widget_name("identity");
+        let private = self.profile.private();
+        let name = self.profile.display();
+        let avatar = gtk::Box::new(Horizontal, 0);
+        avatar.set_widget_name("avatar");
+        avatar.set_valign(gtk::Align::Center);
+        if private {
+            avatar.pack_start(&ui::symbol("private", 23), true, true, 0);
+        } else {
+            let initial = name
+                .chars()
+                .next()
+                .unwrap_or('B')
+                .to_uppercase()
+                .collect::<String>();
+            let letter = ui::label(&initial, "heading");
+            letter.set_xalign(0.5);
+            avatar.pack_start(&letter, true, true, 0);
+        }
+        let profile = gtk::Box::new(Vertical, 2);
+        let current = ui::label(&name, "heading");
+        current.set_max_width_chars(17);
+        current.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        profile.add(&current);
+        profile.add(&ui::label(
+            if private {
+                "Temporary session"
+            } else {
+                "Current profile"
+            },
+            "muted",
+        ));
+        card.add(&avatar);
+        card.add(&profile);
+        content.add(&card);
+        if !private {
             let profiles = gtk::Box::new(Vertical, 0);
             for (name, display) in data::profiles() {
                 if self.profile.name == name {
@@ -425,22 +466,27 @@ impl Browser {
             if !profiles.children().is_empty() {
                 content.add(&gtk::Separator::new(Horizontal));
                 let scroll = ui::scroll(&profiles);
-                scroll.set_max_content_height(220);
+                scroll
+                    .set_max_content_height((self.window.allocated_height() - 410).clamp(55, 220));
                 scroll.set_propagate_natural_height(true);
                 content.add(&scroll);
             }
         }
         content.add(&gtk::Separator::new(Horizontal));
-        for (title, action) in [
-            ("Add or open a profile", "add"),
-            ("Import Chrome profiles", "import"),
-            ("Manage profiles", "profiles"),
-            ("New private window", "private"),
+        for (title, action, icon) in [
+            ("Add or open a profile", "add", "plus"),
+            ("Import Chrome profiles", "import", "import"),
+            ("Manage profiles", "profiles", "settings"),
+            ("New private window", "private", "private"),
         ] {
             if self.profile.private() && action != "add" {
                 continue;
             }
-            let item = Button::with_label(title);
+            let item = Button::new();
+            let line = gtk::Box::new(Horizontal, 12);
+            line.add(&ui::symbol(icon, 17));
+            line.add(&ui::label(title, "body"));
+            item.add(&line);
             item.connect_clicked(clone!(@weak self as b,@weak pop=>move|_|{
                 pop.popdown();
                 match action{

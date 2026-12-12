@@ -94,9 +94,24 @@ pub fn set_symbol(button: &Button, name: &'static str, size: i32) {
     button.add(&glyph);
 }
 
+pub fn accessible_name(widget: &impl IsA<gtk::Widget>, title: &str) {
+    use gtk::atk::prelude::AtkObjectExt;
+    if let Some(object) = widget.accessible() {
+        object.set_name(title);
+    }
+}
+
+fn describe_icon(button: &Button) {
+    if let Some(tip) = button.tooltip_text() {
+        accessible_name(button, tip.split('·').next().unwrap_or(&tip).trim());
+    }
+}
+
 pub fn icon(name: &'static str, size: i32, tip: &str, action: &str) -> Button {
     let b = Button::new();
     b.set_tooltip_text(Some(tip));
+    describe_icon(&b);
+    b.connect_tooltip_text_notify(describe_icon);
     b.set_focus_on_click(false);
     if !action.is_empty() {
         b.set_action_name(Some(action));

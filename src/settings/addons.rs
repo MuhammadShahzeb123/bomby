@@ -71,6 +71,7 @@ fn installed(b: &Rc<Browser>, pane: &gtk::Box) {
         let switch = gtk::Switch::new();
         switch.set_active(on);
         switch.set_tooltip_text(Some("Enable extension"));
+        ui::accessible_name(&switch, &format!("Enable {name}"));
         let actions = gtk::Box::new(Horizontal, 12);
         switch.set_valign(gtk::Align::Center);
         let remove = ui::icon("trash", 17, "Remove extension", "");

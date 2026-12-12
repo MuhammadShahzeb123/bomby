@@ -44,6 +44,7 @@ impl Location {
         let omni = gtk::Box::new(Horizontal, 6);
         omni.set_widget_name("omnibox");
         let address = Entry::new();
+        ui::accessible_name(&address, "Address and search bar");
         address.set_tooltip_text(Some("Search or enter an address  ·  Ctrl+L"));
         address.set_input_purpose(gtk::InputPurpose::Url);
         address.set_has_frame(false);
@@ -142,6 +143,7 @@ impl Location {
         } else {
             &initial
         });
+        ui::accessible_name(&self.account, &format!("Manage profiles · {name}"));
         self.account
             .set_tooltip_text(Some(&format!("{name} · Manage profiles")));
     }
@@ -271,6 +273,7 @@ impl Browser {
                     choose.set_tooltip_text(Some(&folder));
                     choose.add(&line);
                     let menu = gtk::Menu::new();
+                    self.style_popup(&menu);
                     choose.set_popup(Some(&menu));
                     links.add(&choose);
                     menu
@@ -406,7 +409,7 @@ impl Browser {
         let Some(url) = url else {
             return;
         };
-        let pop = gtk::Popover::new(Some(&self.location.site));
+        let pop = self.popup(&self.location.site);
         let content = gtk::Box::new(Vertical, 10);
         content.set_margin(16);
         content.add(&ui::wrap(&url.origin().ascii_serialization(), "heading"));

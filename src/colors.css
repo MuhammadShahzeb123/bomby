@@ -59,3 +59,16 @@ ROOT #local-page switch:checked { background: @accent; }
 ROOT #local-page checkbutton, ROOT #local-page expander { color: @text; }
 ROOT#app-menu viewport { background: @surface; color: @text; }
 ROOT#app-menu separator { background: @line; }
+ROOT decoration { background: @frame; }
+ROOT.popup, ROOT.popup.background, ROOT.popup viewport, ROOT.popup list, ROOT.popup row,
+ROOT.popup menuitem { background-color: @surface; color: @text; border-color: @line; }
+ROOT.popup row:hover, ROOT.popup menuitem:hover, ROOT.popup row:selected { background-color: @hover; color: @ink; }
+ROOT.popup row.current { background-color: @tint; color: @accent; }
+ROOT.popup separator { background: @line; }
+ROOT.popup entry { background: @field; color: @ink; border-color: @line; caret-color: @accent; }
+ROOT.popup entry:focus { background: @surface; border-color: @accent; box-shadow: 0 0 0 1px @accent; }
+ROOT.popup #avatar, ROOT.popup button.suggested-action { background-color: @action; color: @surface; }
+ROOT.popup button.suggested-action:hover { background-color: @accent; }
+ROOT.popup menuitem:disabled { color: @disabled; }
+ROOT.solid-csd decoration { border-color: @frame; box-shadow: none; }
+ROOT.popup entry image, ROOT #local-page entry image { color: @subtle; }

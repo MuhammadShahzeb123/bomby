@@ -161,6 +161,7 @@ impl Browser {
     pub(super) fn history_menu(self: &Rc<Self>, forward: bool, event: &gtk::gdk::EventButton) {
         let Some(tab) = self.active() else { return };
         let menu = gtk::Menu::new();
+        self.style_popup(&menu);
         if let Some(web) = tab.web() {
             if let Some(history) = web.back_forward_list() {
                 let direction = if forward { 1 } else { -1 };

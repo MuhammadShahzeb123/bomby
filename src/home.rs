@@ -134,6 +134,7 @@ pub fn native(b: &Rc<Browser>) -> gtk::Box {
     search.set_widget_name("search");
     let entry = Entry::new();
     entry.set_width_chars(10);
+    ui::accessible_name(&entry, "Search the web or enter an address");
     entry.set_has_frame(false);
     entry.set_input_purpose(gtk::InputPurpose::Url);
     let hint = ui::label("Search the web or enter an address", "hint");
@@ -155,6 +156,7 @@ pub fn native(b: &Rc<Browser>) -> gtk::Box {
     let engines = gtk::MenuButton::new();
     engines.set_tooltip_text(Some("Choose search engine"));
     let list = gtk::Menu::new();
+    b.style_popup(&list);
     let provider = gtk::Box::new(Horizontal, 6);
     provider.add(&ui::label(&db.get("search", "Google"), "provider"));
     provider.add(&ui::symbol("chevron", 14));

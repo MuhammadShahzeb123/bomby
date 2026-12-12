@@ -1,0 +1,360 @@
+"""Drive the real GTK application in an isolated X11 desktop using named controls."""
+import hashlib
+import http.server
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+import zipfile
+
+import gi
+gi.require_version("Atspi", "2.0")
+from gi.repository import Atspi, GLib
+
+HOME = Path(os.environ["HOME"])
+CHROME = Path(os.environ["XDG_CONFIG_HOME"]) / "google-chrome"
+PROFILES = Path(os.environ["XDG_DATA_HOME"]) / "bomby/profiles"
+HISTORY_ROWS = 10000
+BOOKMARKS = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
+<DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
+<DL><p><DT><H3>Tools</H3>
+<DL><p><DT><A HREF="https://tools.example/">Tools</A>
+</DL><p></DL><p></DL><p>"""
+
+
+def seed():
+    assert not CHROME.exists() and not PROFILES.exists()
+    work = CHROME / "Default"
+    second = CHROME / "Profile 2"
+    for folder, name in [(work, "Research"), (second, "Personal")]:
+        folder.mkdir(parents=True)
+        (folder / "Preferences").write_text(json.dumps({
+            "profile": {"name": name},
+            "browser": {"show_home_button": True},
+            "bookmark_bar": {"show_on_all_tabs": True},
+            "download": {"prompt_for_download": False},
+            "intl": {"selected_languages": "en-GB,en"},
+        }))
+        for file in ("Login Data", "Cookies", "Web Data"):
+            (folder / file).write_text("never-import-this-fixture")
+        (folder / "Bookmarks").write_text(json.dumps({"roots": {"bookmark_bar": {
+            "children": [{"name": "Tools", "children": [
+                {"name": name, "url": f"https://{name.lower()}.example/"}]}]}}}))
+    (work / "AccountBookmarks").write_text(json.dumps({"roots": {"other": {
+        "children": [{"name": "Account link", "url": "https://account.example/"}]}}}))
+    with sqlite3.connect(work / "History") as db:
+        db.execute("CREATE TABLE urls(url TEXT,title TEXT,last_visit_time INTEGER)")
+        db.executemany("INSERT INTO urls VALUES(?,?,?)",
+                       ((f"https://reading.example/{i}", f"Page {i}", 13340568000000000+i)
+                        for i in range(HISTORY_ROWS)))
+        db.execute("INSERT INTO urls VALUES('https://auth.example/?code=demo','Skipped',1)")
+    for letter, manifest in [
+        ("a", {"name": "Fixture reader", "content_scripts": [
+            {"matches": ["*://127.0.0.1/*"], "exclude_matches": ["*://127.0.0.1/skip*"],
+             "css": ["reader.css"], "js": ["reader.js"]},
+            {"matches": ["http://127.0.0.1/proof*"], "js": ["proof.js"]}]}),
+        ("b", {"name": "Worker fixture", "background": {"service_worker": "worker.js"}}),
+    ]:
+        dest = work / "Extensions" / (letter * 32) / "1.2.0_0"
+        dest.mkdir(parents=True)
+        (dest / "manifest.json").write_text(json.dumps({
+            "manifest_version": 3, "version": "1.2.0", **manifest}))
+        (dest / "reader.css").write_text(":root { --fixture-style: yes; }")
+        (dest / "reader.js").write_text(
+            "document.documentElement.dataset.first='yes';"
+            "if(location.pathname.startsWith('/skip')) document.title='Unexpected script';")
+        (dest / "proof.js").write_text("""
+            const root = document.documentElement;
+            if (root.dataset.first === 'yes' && typeof window.fromPage === 'undefined'
+                && getComputedStyle(root).getPropertyValue('--fixture-style').trim() === 'yes') {
+                document.title = 'Extension passed';
+            }
+        """)
+    with zipfile.ZipFile(HOME / "takeout.zip", "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("Takeout/Chrome/Bookmarks.html", BOOKMARKS)
+        z.writestr("Takeout/Chrome/BrowserHistory.json", json.dumps({
+            "Browser History": [{"url": "https://history.example/", "title": "Archive"}]}))
+        z.writestr("Takeout/Chrome/SyncSettings.json", json.dumps({
+            "Preferences": [{"name": "browser.show_home_button", "value": "false"}]}))
+        z.writestr("Takeout/Chrome/Other.json", "never-import-this-fixture")
+
+
+def checksums():
+    return {f: hashlib.sha256(f.read_bytes()).digest() for f in CHROME.rglob("*") if f.is_file()}
+
+
+class Site(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    def do_GET(self):
+        if self.path == "/download":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", 'attachment; filename="sample.txt"')
+            self.end_headers()
+            self.wfile.write(b"downloaded")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        name = {"/alpha": "Alpha", "/bravo": "Bravo", "/proof": "No extension",
+                "/skip": "Excluded"}.get(self.path, "Page")
+        self.wfile.write((f"<title>{name}</title><script>window.fromPage = true;</script>"
+                          "<body><a href='/download'>Download</a></body>").encode())
+
+
+def query(name, sql):
+    file = PROFILES / name / "browser.sqlite"
+    if not file.exists():
+        return []
+    with sqlite3.connect(f"{file.as_uri()}?mode=ro", uri=True) as db:
+        return db.execute(sql).fetchall()
+
+
+def x(*args):
+    return subprocess.run(["xdotool", *map(str, args)], capture_output=True,
+                          text=True).stdout.strip()
+
+
+def key(*keys):
+    for k in keys:
+        x("key", "--clearmodifiers", k)
+        time.sleep(.13)
+
+
+def wait(fn, what, seconds=20):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if app.poll() is not None:
+            raise RuntimeError(f"Exited while waiting for {what}: {app.returncode}")
+        try:
+            result = fn()
+            if result:
+                return result
+        except (GLib.Error, sqlite3.OperationalError):
+            pass
+        time.sleep(.08)
+    names = x("search", "--onlyvisible", "--all", "--pid", app.pid, "--name", ".*","getwindowname", "%@")
+    raise AssertionError(f"Timed out waiting for {what}. Visible windows: {names}")
+
+
+def window(name):
+    win = wait(lambda: x("search", "--onlyvisible", "--all", "--pid", app.pid, "--name",
+                         "^"+name+"$"), name).splitlines()[0]
+    x("windowactivate", "--sync", win)
+    return win
+
+
+def page(title, private=False):
+    return window(title + " — Bomby" + (" Private" if private else ""))
+
+
+def navigate(text):
+    key("ctrl+l")
+    x("type", "--delay", 3, text)
+    key("Return")
+
+
+def walk(node):
+    if node is None:
+        return
+    yield node
+    if node.get_role_name() in ("document web", "web document"):
+        return
+    for index in range(node.get_child_count()):
+        yield from walk(node.get_child_at_index(index))
+
+
+def desktop():
+    root = Atspi.get_desktop(0)
+    for i in range(root.get_child_count()):
+        node = root.get_child_at_index(i)
+        if node and node.get_process_id() == app.pid:
+            yield from walk(node)
+
+
+def element(name, role=None, desc=None):
+    def look():
+        for node in desktop():
+            if node.get_name() != name:
+                continue
+            if desc and desc not in node.get_description():
+                continue
+            if role and node.get_role_name() != role:
+                continue
+            if node.get_state_set().contains(Atspi.StateType.SHOWING):
+                return node
+    return wait(look, name)
+
+
+def click(name, role="push button", desc=None):
+    node = element(name, role, desc)
+    rect = node.get_extents(Atspi.CoordType.SCREEN)
+    x("mousemove", rect.x + rect.width//2, rect.y + rect.height//2, "click", 1)
+    time.sleep(.23)
+
+
+def validate_import():
+    work = "Chrome-Default"
+    assert query(work, "SELECT list, COUNT(*) FROM pages GROUP BY list") == [
+        ("Bookmarks", 2), ("History", HISTORY_ROWS)]
+    assert query(work, "SELECT folder FROM bookmark_paths WHERE toolbar") == [("Tools",)]
+    assert query("Chrome-Profile-2", "SELECT title FROM pages") == [("Personal",)]
+    prefs = dict(query(work, "SELECT key,value FROM prefs"))
+    assert prefs["display_name"] == "Research" and prefs["language"] == "en-GB"
+    assert prefs["bookmarks_bar"] == "1"
+    assert query(work, "SELECT name,enabled FROM extensions") == [("Fixture reader", 0)]
+    assert not query("Default", "SELECT * FROM pages")
+    assert set(p.name for p in PROFILES.iterdir()) == {work, "Chrome-Profile-2", "Default"}
+    assert all(b"never-import-this-fixture" not in p.read_bytes()
+               for p in PROFILES.rglob("browser.sqlite*"))
+
+
+def migrate():
+    initial = page("New tab")
+    click("Import Chrome")
+    page("Settings")
+    element("All local profiles (2)", "combo box")
+    start = time.monotonic()
+    click("Import all profiles")
+    element("2 of 2 profiles imported", "label")
+    print(f"Imported two profiles with {HISTORY_ROWS} history entries in "
+          f"{time.monotonic()-start:.2f} s including UI polling.")
+    validate_import()
+    click("Import all profiles")
+    element("New bookmarks 0  ·  History 0  ·  Settings 0  ·  Extensions 0", "label")
+    validate_import()
+    click("Open profile")
+    work = page("New tab")
+    assert work != initial
+    element("Manage profiles · Research", "push button")
+    navigate(server_url + "/proof")
+    page("No extension")
+    navigate("bomby://extensions")
+    page("Extensions")
+    click("Enable Fixture reader", None)
+    window("Review extension access")
+    click("Cancel")
+    assert query("Chrome-Default", "SELECT enabled FROM extensions") == [(0,)]
+    click("Enable Fixture reader", None)
+    window("Review extension access")
+    click("Allow and enable")
+    wait(lambda: query("Chrome-Default", "SELECT enabled FROM extensions") == [(1,)], "consent")
+    navigate(server_url + "/proof")
+    page("Extension passed")
+    navigate(server_url + "/skip")
+    page("Excluded")
+    time.sleep(.5)
+    assert x("getwindowname", work) == "Excluded — Bomby"
+    key("ctrl+shift+n")
+    page("New tab", True)
+    navigate(server_url + "/proof")
+    page("No extension", True)
+    key("ctrl+shift+w")
+    page("Excluded")
+    print("Consent, CSS, two isolated scripts, include/exclude and private-window isolation passed.")
+    (HOME / "Downloads/sample.txt").write_text("old")
+    navigate(server_url + "/download")
+    target = HOME / "Downloads/sample (1).txt"
+    wait(lambda: target.exists() and target.read_text() == "downloaded", "download")
+    wait(lambda: query("Chrome-Default", "SELECT path FROM transfers") == [(str(target),)],
+         "download history")
+    assert (HOME / "Downloads/sample.txt").read_text() == "old"
+    key("ctrl+shift+w")
+    x("windowactivate", "--sync", initial)
+    page("Settings")
+    key("ctrl+r")
+    time.sleep(.35)
+    print("Profile deduplication and collision-safe download passed.")
+
+
+def movement():
+    key("ctrl+1")
+    win = page("New tab")
+    navigate(server_url + "/alpha")
+    page("Alpha")
+    navigate(server_url + "/bravo")
+    page("Bravo")
+    for shortcut, title in [("alt+Home", "New tab"), ("alt+Left", "Bravo"),
+                            ("alt+Left", "Alpha"), ("alt+Left", "New tab"),
+                            ("alt+Right", "Alpha"), ("alt+Right", "Bravo"),
+                            ("alt+Right", "New tab")]:
+        key(shortcut)
+        page(title)
+    key("ctrl+j")
+    page("Downloads")
+    key("ctrl+h")
+    page("History")
+    x("mousemove", "--window", win, 382, 27, "mousedown", 1)
+    for pos in range(410, 696, 25):
+        x("mousemove", "--window", win, pos, 27)
+        time.sleep(.05)
+    x("mouseup", 1)
+    key("ctrl+2")
+    page("Downloads")
+    key("ctrl+3")
+    page("Settings")
+    x("mousemove", "--window", win, 595, 25, "click", 2)
+    page("History")
+    key("ctrl+1", "ctrl+shift+a")
+    x("type", "--delay", 12, "history")
+    time.sleep(.4)
+    key("Return")
+    page("History")
+    print("Mixed web/native history, reorder, middle-click close and tab search passed.")
+
+
+def archive():
+    subprocess.run([sys.argv[1], "--profile", "Archive", "bomby://settings/import"],
+                   check=True, timeout=15)
+    page("Settings")
+    click("Choose file…")
+    window("Choose a Google Takeout ZIP or bookmark or history export")
+    element("Open", "push button")
+    time.sleep(.5)
+    key("ctrl+l", "ctrl+a")
+    x("type", "--delay", 24, HOME / "takeout.zip")
+    time.sleep(.5)
+    key("Return")
+    wait(lambda: query("Archive", "SELECT list FROM pages ORDER BY list") ==
+         [("Bookmarks",), ("History",)], "Takeout ZIP import")
+    assert query("Archive", "SELECT folder FROM bookmark_paths") == [("Tools",)]
+    assert query("Archive", "SELECT value FROM prefs WHERE key='show_home'") == [("0",)]
+    page("Settings")
+    key("ctrl+f")
+    x("type", "--delay", 15, "hardware acceleration")
+    element("Search results", "label")
+    key("Return")
+    element("Use graphics acceleration when available", "label")
+    key("alt+Left")
+    element("Import into separate profiles", "label")
+    key("ctrl+shift+w")
+    page("History")
+    print("Takeout ZIP picker, setting, folder, history and keyboard settings search passed.")
+
+
+if __name__ == "__main__":
+    seed()
+    before = checksums()
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server_url = f"http://127.0.0.1:{server.server_port}"
+    app = subprocess.Popen([sys.argv[1], "--timing"])
+    try:
+        migrate()
+        movement()
+        archive()
+        assert before == checksums()
+        key("ctrl+shift+w")
+        assert app.wait(timeout=12) == 0
+        print("Desktop test passed. Chrome source files are unchanged.")
+    finally:
+        if app.poll() is None:
+            app.terminate()
+            app.wait(timeout=10)
+        server.shutdown()

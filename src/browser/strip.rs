@@ -398,6 +398,7 @@ impl Browser {
     }
     fn tab_menu(self: &Rc<Self>, tab: &Rc<Tab>, event: &gdk::EventButton) {
         let menu = gtk::Menu::new();
+        self.style_popup(&menu);
         let pin = if tab.pinned.get() {
             "Unpin tab"
         } else {
@@ -453,34 +454,96 @@ impl Browser {
         } else {
             &self.location.account
         };
-        let pop = gtk::Popover::new(Some(anchor));
-        let content = gtk::Box::new(Vertical, 6);
-        content.set_margin(10);
+        let pop = self.popup(anchor);
+        pop.set_widget_name("open-tabs");
+        let content = gtk::Box::new(Vertical, 9);
+        content.set_margin(9);
+        content.set_width_request(350);
         let search = gtk::SearchEntry::new();
         search.set_placeholder_text(Some("Search open tabs"));
-        search.set_width_chars(34);
+        ui::accessible_name(&search, "Search open tabs");
         let list = gtk::ListBox::new();
         list.set_selection_mode(gtk::SelectionMode::Single);
-        for tab in self.tabs.borrow().iter() {
-            let item = ui::label(&tab.label.text(), "open-tab");
-            item.set_ellipsize(gtk::pango::EllipsizeMode::End);
-            item.set_max_width_chars(32);
-            item.set_margin(8);
-            list.add(&item);
+        let mut keywords = Vec::new();
+        for (index, tab) in self.tabs.borrow().iter().enumerate() {
+            let line = gtk::Box::new(Horizontal, 12);
+            let name = tab.label.text();
+            let uri = tab.url();
+            let secondary = data::web_url(&uri)
+                .and_then(|u| {
+                    u.host_str()
+                        .map(|s| s.strip_prefix("www.").unwrap_or(s).to_owned())
+                })
+                .unwrap_or_else(|| {
+                    if tab.is_new() {
+                        format!("Tab {}", index + 1)
+                    } else {
+                        uri.clone()
+                    }
+                });
+            let active = self.is_active(tab);
+            let icon = if tab.pinned.get() {
+                "pin"
+            } else if active {
+                "check"
+            } else if !tab.local.borrow().is_empty() {
+                "window"
+            } else {
+                "globe"
+            };
+            line.add(&ui::symbol(icon, 17));
+            let titles = gtk::Box::new(Vertical, 1);
+            for (txt, class) in [
+                (name.as_str(), "tab-caption"),
+                (secondary.as_str(), "muted"),
+            ] {
+                let item = ui::label(txt, class);
+                item.set_ellipsize(gtk::pango::EllipsizeMode::End);
+                item.set_max_width_chars(28);
+                titles.add(&item);
+            }
+            line.pack_start(&titles, true, true, 0);
+            let close = ui::icon("close", 15, "Close tab", "");
+            close.set_valign(gtk::Align::Center);
+            close.connect_clicked(clone!(@weak self as b, @weak tab, @weak pop => move |_| {
+                pop.popdown();
+                b.close_tab(&tab);
+            }));
+            line.add(&close);
+            let row = gtk::ListBoxRow::new();
+            row.add(&line);
+            ui::class(&row, "current", active);
+            ui::accessible_name(&row, &name);
+            list.add(&row);
+            keywords.push(format!("{name} {uri}").to_lowercase());
         }
+        let empty = ui::label("No matching tabs", "muted");
+        empty.set_margin(12);
+        empty.set_xalign(0.5);
+        empty.show();
+        list.set_placeholder(Some(&empty));
         let scroll = ui::scroll(&list);
         scroll.set_propagate_natural_height(true);
-        scroll.set_max_content_height(320);
+        scroll.set_max_content_height((self.window.allocated_height() - 215).clamp(115, 410));
         content.add(&search);
         content.add(&scroll);
+        if !self.closed.borrow().is_empty() {
+            let reopen = Button::with_label("Reopen closed tab");
+            reopen.connect_clicked(clone!(@weak pop, @weak self as b => move |_| {
+                pop.popdown();
+                b.act("restore");
+            }));
+            content.add(&reopen);
+        }
         pop.add(&content);
         list.connect_row_activated(clone!(@weak self as b,@weak pop=>move|_,row|{
-            pop.popdown();b.select_index(row.index() as usize);
+            pop.popdown();
+            b.select_index(row.index() as usize);
         }));
-        search.connect_search_changed(clone!(@weak self as b,@weak list=>move|entry|{
-            let query=entry.text().to_lowercase();
-            for (row,tab) in list.children().iter().zip(b.tabs.borrow().iter()) {
-                row.set_visible(tab.label.text().to_lowercase().contains(&query)||tab.url().to_lowercase().contains(&query));
+        search.connect_changed(clone!(@weak list=>move|entry|{
+            let query = entry.text().trim().to_lowercase();
+            for (row, key) in list.children().iter().zip(&keywords) {
+                row.set_visible(key.contains(&query));
             }
         }));
         search.connect_activate(clone!(@weak list=>move|_|{
@@ -488,6 +551,17 @@ impl Browser {
                 row.activate();
             }
         }));
+        search.connect_key_press_event(
+            clone!(@weak list => @default-return glib::Propagation::Proceed, move |_,event| {
+                if event.keyval() == gdk::keys::constants::Down {
+                    if let Some(row) = list.children().into_iter().find(WidgetExt::is_visible) {
+                        row.grab_focus();
+                        return glib::Propagation::Stop;
+                    }
+                }
+                glib::Propagation::Proceed
+            }),
+        );
         ui::release_on_hide(&pop);
         pop.show_all();
         pop.popup();
