@@ -4,15 +4,15 @@ Bomby is an experimental desktop browser for Linux. Its Rust and GTK 3 interface
 
 ![Bomby with the native Silk new tab](assets/new-tab.png)
 
-## Download 0.3.0
+## Download 0.4.0
 
 | Platform | Installer | Requirements |
 | --- | --- | --- |
-| Ubuntu | [Download DEB](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.3.0/bomby_0.3.0_amd64.deb) | Ubuntu 24.04 amd64 desktop |
-| Fedora | [Download RPM](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.3.0/bomby-0.3.0-1.x86_64.rpm) | Recent Fedora x86_64 with GTK 3 and WebKitGTK 4.1 |
-| Windows 11 | [Download WSLg setup](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.3.0/Bomby-0.3.0-Windows-WSLg-x64.exe) | x64, WSL 2, WSLg and a configured Ubuntu-24.04 distribution |
+| Ubuntu | [Download DEB](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.4.0/bomby_0.4.0_amd64.deb) | Ubuntu 24.04 amd64 desktop |
+| Fedora | [Download RPM](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.4.0/bomby-0.4.0-1.x86_64.rpm) | Recent Fedora x86_64 with GTK 3 and WebKitGTK 4.1 |
+| Windows 11 | [Download WSLg setup](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.4.0/Bomby-0.4.0-Windows-WSLg-x64.exe) | x64, WSL 2, WSLg and a configured Ubuntu-24.04 distribution |
 
-These preview packages are unsigned. Check the [SHA-256 hashes](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.3.0/SHA256SUMS) before installing. Bomby has not had a security audit. Keep your distribution’s WebKitGTK packages up to date. The Linux app was tested on Ubuntu. The RPM and Windows installer payloads were verified on Linux. Fedora installation and the Windows wizard still need testing on those systems.
+These preview packages are unsigned. Check the [SHA-256 hashes](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.4.0/SHA256SUMS) before installing. Bomby has not had a security audit. Keep your distribution’s WebKitGTK packages up to date. The DEB and RPM were installed in isolated Ubuntu 24.04 and Fedora 44 virtual machines. Both ran WebKit as an ordinary user on a virtual X11 display. The Windows installer payload was checked on Linux. The wizard still needs testing on Windows.
 
 ### Linux
 
@@ -20,13 +20,15 @@ Close all Bomby windows before upgrading. In the directory containing the downlo
 
 ```sh
 # Ubuntu
-sudo apt install ./bomby_0.3.0_amd64.deb
+sudo apt install ./bomby_0.4.0_amd64.deb
 
 # Fedora
-sudo dnf install ./bomby-0.3.0-1.x86_64.rpm
+sudo dnf install ./bomby-0.4.0-1.x86_64.rpm
 ```
 
 Open Bomby from your app menu as a regular user. **Settings → Default browser** registers HTTP and HTTPS links on your Linux desktop if you choose **Make default**. Removing the package leaves your profile data in place.
+
+On Ubuntu, use the installed `/usr/bin/bomby` executable. The DEB includes an application-specific AppArmor profile so WebKitGTK can start its sandbox under [Ubuntu’s user namespace restrictions](https://documentation.ubuntu.com/release-notes/24.04/#unprivileged-user-namespace-restrictions). Extracting or copying the executable alone skips that step. If a loose binary reports **Sandbox unavailable**, install the DEB and restart the app. Keep the system restrictions and the WebKit sandbox enabled.
 
 ### Windows with WSLg
 
@@ -42,6 +44,8 @@ Profiles, downloads, the optional keyring and browser defaults live in Ubuntu. T
 
 Open **Settings → Your profiles → Import all profiles**. Bomby creates a separate local profile for each detected Chrome or Chromium profile. Select **Open profile** in the results. Use the profile button beside the main menu to switch later.
 
+To keep opening your imported profile, click its profile button and select **Use this profile at startup**. This choice applies when launching Bomby and when opening links from other apps. You can also change it in **Settings → Your profiles → Startup profile**. An explicit `--profile NAME` overrides the selection for that launch. Private windows have their own temporary storage.
+
 For more control, choose **Import Chrome** on a new tab or open `bomby://settings/import`. Pick one profile or all profiles, then select which data to bring across. If nothing is detected, **Choose folder** accepts a Chrome user data directory, a `Default` folder or a `Profile 1` folder. This also works for a folder you can access from WSL.
 
 ![Settings open to the Chrome profile importer](assets/import.png)
@@ -49,17 +53,22 @@ For more control, choose **Import Chrome** on a new tab or open `bomby://setting
 | Data | What moves |
 | --- | --- |
 | Bookmarks | HTTP and HTTPS links from local and account bookmark files, with folder paths and toolbar placement. For protected bookmarks, export HTML from Chrome’s Bookmark Manager. |
-| History | A record per supported URL with page title and last visit. Some sign-in and authorization links are skipped. If the file is locked, close Chrome and retry. |
-| Settings | Supported profile name, home and startup pages, search provider, language, spelling, font size, zoom, toolbar, download prompt, JavaScript and image preferences. |
-| Extensions | Compatible local extensions are copied and left disabled for review. The report explains skipped extensions. |
+| History | A record per supported URL with page title and last visit. Google verification links and common sign-in callbacks are skipped. If the file is locked, close Chrome and retry. |
+| Settings | Profile name, supported home and startup pages, search provider, language, spelling, font size, default and per-site zoom, toolbar, download prompt, JavaScript and image preferences. |
+| Pinned websites | Up to 50 HTTP and HTTPS addresses from Chrome’s pinned tab preferences. The selected site opens first. Background tabs can wait until you select them. |
+| New tab shortcuts | Up to ten custom websites saved in Chrome. Automatically suggested sites are skipped. |
+| Blocked permissions | Supported global and exact site blocks for location, camera, microphone and notifications. Sites must request access again. |
+| Extensions | Compatible local extensions are copied and left disabled for review. Import both Settings and Extensions to bring over compatible toolbar pins. The report explains skipped extensions. |
 
-The importer reads the selected sources on a worker thread. It remembers which local profile came from which folder, skips duplicate links and preserves existing settings on repeat imports. This is a one-time transfer each time you click Import.
+The importer reads the selected sources on a worker thread. It remembers which local profile came from which folder, skips duplicate links and preserves existing settings on repeat imports. This is a one-time transfer each time you click Import. If you imported with 0.3.0, run it again with **Settings** and **Extensions** selected to pick up shortcuts, permission blocks and pins.
 
 **Sign in to sites again in Bomby.** Chrome cookies, signed-in sessions, passwords, passkeys, payment data and extension storage stay in the source browser. Opening Google Accounts signs you into Google’s website if Google accepts the browser. It does not enable Chrome Sync. Google [restricts access to private Chrome APIs](https://blog.chromium.org/2021/01/limiting-private-api-availability-in.html).
 
 ### Google Takeout and exported files
 
-To add data to the current profile, open **Import browser data → Choose file**. Select a Chrome bookmarks HTML or JSON file, history JSON or a [Google Takeout](https://takeout.google.com/) ZIP containing Chrome data. Bomby reads supported bookmark, history and settings entries directly from the ZIP. Existing preferences take priority. Limits are 2 GiB for the archive, 128 MiB per supported file and 256 MiB combined for selected entries.
+To add data to the current profile, open **Import browser data → Choose file**. Select Chrome bookmarks HTML or JSON, history JSON, reading list HTML or a [Google Takeout](https://takeout.google.com/) ZIP containing Chrome data. Bomby reads supported [Chrome exports](https://developers.google.com/data-portability/schema-reference/chrome) directly from the ZIP. Existing preferences take priority. Limits are 2 GiB for the archive, 128 MiB per supported file and 256 MiB combined for selected entries.
+
+For a standalone reading list, keep the filename `Reading List.html`, `ReadingList.html` or `Reading_List.html`. Newly imported links start unread. A repeat import preserves your read status.
 
 ### Google Search and verification
 
@@ -74,8 +83,16 @@ Choose **Settings → Appearance → New tab background**. Silk and Plain use na
 ![Dark toolbar and Liquid Glass new tab with the CSS fallback](assets/liquid-glass.png)
 
 - **Tabs** — Click **+** or press Ctrl+T. Drag to reorder, middle-click to close or right-click for pin, duplicate, mute and unload. Double-click empty space on the tab strip to maximize or restore the window.
+- **Startup** — With browsing history on, pinned websites reopen from the last closed regular window. **On startup → Continue where you left off** also restores the selected website and other web tabs, up to 50 tabs in total. Turning off history clears saved tabs and pins.
+- **Shortcuts** — Choose **Appearance → Shortcut type → My shortcuts**. In **Manage shortcuts**, add, edit or rearrange the links shown on any new tab background.
+- **Bookmarks** — Click the star or press Ctrl+D to save a page. Repeat to edit its name, address, folders or placement on the bookmarks bar. Press Ctrl+Shift+O and choose **Export** for a bookmarks HTML file.
+- **Reading list** — Right-click a tab and choose **Add tab to reading list**. Open **Menu → Reading list** to search and open saved pages or mark them read or unread. Pin the panel button to the toolbar for quick access. Drag the divider to resize the panel on a wide screen.
 - **Performance** — Background sites can wait until selected. Memory saver reduces caching in memory while retaining HTTP caching. **Review tabs** lets you unload inactive pages after a warning about unsaved edits. Selecting one reloads it and restores navigation history when available. Preloading initializes WebKit after the first window draws.
+- **Automatic tab unloading** — Off by default. Choose a delay in **Settings → Performance** to release untouched background pages. Pinned tabs, pages receiving clicks or keyboard input and pages loading, playing audio or capturing media remain open. Pin important pages because automatic reloading can lose site state.
+- **Page timing** — Click the site button left of the address and choose **Page timing**. Compare the first response, document download, DOM readiness and load event, all measured from the start of navigation. WebKit supplies a shorter summary while loading or when JavaScript is off. A feed may keep updating after the load event. These timings stay out of history.
+- **Troubleshooting** — **Settings → System → View details** shows the installed WebKitGTK and GTK versions, rendering policy and relevant settings. You can copy the displayed report. It excludes website addresses, file paths, profile names and extension names.
 - **Privacy** — The site button beside the address shows connection information. **Privacy and security → Manage sites** lets you search and delete stored data for individual sites. A private window has temporary storage and skips history. Downloaded files remain on disk.
+- **Permissions** — Use **Privacy and security → Manage permissions** to control prompts for embedded sign-ins, location, notifications, camera and microphone, or reset a site block. Availability depends on WebKit and the system. Notifications appear inside Bomby. Private windows block these requests. Screen sharing is disabled.
 - **Autofill** — On a verified HTTPS page, Password manager can save, fill or delete one login per origin and profile. Contact autofill supports one contact card per profile. They require an unlocked Linux Secret Service keyring. Fill only on sites you trust. Sites can read filled values. Bomby leaves submission to you. Private windows disable these tools.
 
 | Shortcut | Action |
@@ -99,7 +116,11 @@ Open **Extensions** from the main menu. Select a Chrome profile to review instal
 - [Room to read](examples/reading) adds a reading stylesheet to [example.org](https://example.org/).
 - [Scratchpad](examples/scratchpad) adds a local note to the puzzle-piece menu. It needs storage permission and no website access.
 
-Bomby supports a subset of Manifest V2 and V3. It handles static CSS, isolated content scripts, supported HTTP and HTTPS match patterns and exclusions, and local toolbar popups with classic scripts. Selected APIs include `runtime.id`, `runtime.getManifest()`, basic localization and `storage.local` with a 10 MiB quota. Extension storage is local to the profile and removed on uninstall. Extensions are off in private windows.
+Bomby supports a subset of Manifest V2 and V3. It handles static CSS, isolated content scripts, supported HTTP and HTTPS match patterns and exclusions, and local toolbar popups and options pages with classic scripts. For extensions that provide a supported settings page, choose **Options** in the extension manager. Options pages and popups run offline.
+
+Click the puzzle piece, then the pin beside an enabled popup to put it on the toolbar. Up to eight pinned actions fit, depending on window width. The menu keeps access to any that do not fit. Buttons use a local PNG icon when available and a letter otherwise.
+
+Selected APIs include `runtime.id`, `runtime.getManifest()`, basic localization, `storage.local` with a 10 MiB quota, and change events through `storage.onChanged` and `storage.local.onChanged`. Extension storage is local to the profile and removed on uninstall. Extensions are off in private windows.
 
 Chrome Web Store installation, background pages and service workers, privileged tab and network APIs, messaging and synchronized storage are unavailable. Passing the manifest check cannot guarantee an extension’s scripts will run correctly.
 
@@ -108,12 +129,13 @@ Chrome Web Store installation, background pages and service workers, privileged 
 On Ubuntu 24.04 with Rust 1.91.1 or later and Cargo installed, run the following from the repository root.
 
 ```sh
-sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-tools xdg-utils fonts-ubuntu adwaita-icon-theme
+sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-tools xdg-utils fonts-ubuntu adwaita-icon-theme librsvg2-bin python3
 cargo build --release --locked
-target/release/bomby
-target/release/bomby --profile Work https://example.org/
-target/release/bomby --private
-target/release/bomby --timing
+packaging/deb.sh
+sudo apt install --reinstall ./target/bomby_0.4.0_amd64.deb
+/usr/bin/bomby --profile Work https://example.org/
+/usr/bin/bomby --private
+/usr/bin/bomby --timing
 ```
 
 The generated Liquid Glass bundle and [third-party notices](assets/glass-notices.txt) are checked in. To rebuild the bundle after editing `glass/`, run `npm ci` and `npm run build` inside that directory. The script checks the hashes of the pinned upstream sources.
@@ -121,20 +143,25 @@ The generated Liquid Glass bundle and [third-party notices](assets/glass-notices
 Local profile data is stored under `$XDG_DATA_HOME/bomby/profiles` or `~/.local/share/bomby/profiles`. The cache is under `$XDG_CACHE_HOME/bomby` or `~/.cache/bomby`. Local databases and extension data contain plaintext personal information. Removing profile files leaves keyring entries in place.
 
 ```sh
-sudo apt install xvfb xauth xdotool xfwm4 at-spi2-core dbus-daemon python3 python3-gi gir1.2-atspi-2.0 gnome-keyring openssl
+sudo apt install xvfb xauth xdotool xfwm4 at-spi2-core dbus-daemon python3 python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 gnome-keyring openssl
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --release
 cargo build --locked --release
 tests/keyring.sh
-tests/smoke.sh
-tests/desktop.sh
-tests/appearance.sh
-tests/cache.sh
-tests/startup.sh
+tests/smoke.sh /usr/bin/bomby
+tests/desktop.sh /usr/bin/bomby
+tests/appearance.sh /usr/bin/bomby
+tests/cache.sh /usr/bin/bomby
+tests/startup.sh /usr/bin/bomby
+tests/idle.sh /usr/bin/bomby
 ```
 
 The desktop tests use temporary profiles, local fixtures and Xvfb. The keyring test uses a separate D-Bus session and a synthetic login. The cache test checks repeat loads within a window and across restarts. The startup script runs five new processes on one temporary profile. It times Rust main to the first GTK draw callback and samples the main process’s resident memory 300 ms later. This excludes launch overhead before main, page loading and child process memory.
+
+The idle test takes about six minutes. It waits through a real five-minute timer and verifies that the active tab, a pin and a draft survive while an untouched page reloads on selection.
+
+On desktops that allow WebKit’s sandbox to start directly, omit the executable arguments to test `target/release/bomby` without installation. On a restricted Ubuntu desktop, run `tests/sandbox.sh` separately as an ordinary user to verify that an uninstalled copy keeps the native interface usable when access is denied.
 
 To build and verify all installers on Ubuntu amd64, run the following.
 
