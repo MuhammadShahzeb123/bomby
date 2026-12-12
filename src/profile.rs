@@ -99,7 +99,9 @@ impl Profile {
     fn configure(&self, e: &Engine) {
         let s = &e.settings;
         let db = &self.db;
-        let compact = db.flag("compact", true);
+        // DocumentViewer completely disables remote resource caching. Even the
+        // lower-memory option must reuse cacheable HTTP resources.
+        let compact = db.flag("compact", false);
         s.set_enable_javascript(db.flag("js", true));
         s.set_auto_load_images(db.flag("images", true));
         s.set_enable_webgl(db.flag("webgl", true));
@@ -113,7 +115,7 @@ impl Profile {
             HardwareAccelerationPolicy::Never
         });
         e.context.set_cache_model(if compact {
-            CacheModel::DocumentViewer
+            CacheModel::DocumentBrowser
         } else {
             CacheModel::WebBrowser
         });
