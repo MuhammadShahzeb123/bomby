@@ -143,7 +143,9 @@ pub fn open(b: &Rc<Browser>, contact: bool) {
             }
             Action::Store(values)
         }
-        ResponseType::Reject if dialogs::confirm(b, &delete) => Action::Delete,
+        ResponseType::Reject if dialogs::confirm(b, "Delete saved details", "Delete", &delete) => {
+            Action::Delete
+        }
         ResponseType::Apply => Action::Fill,
         _ => return,
     };

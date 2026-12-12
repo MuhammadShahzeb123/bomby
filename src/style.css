@@ -186,3 +186,29 @@ dialog button.suggested-action { background: #175ccd; color: white; border: none
 #reading-panel .reading-title { font-size: 14px; font-weight: 500; }
 #reading-panel #reading-items button.icon { min-width: 28px; min-height: 28px; }
 #reading-backdrop { background-color: rgba(13, 24, 43, .32); }
+
+/* The drag handle and action row share the main window's dimensions. */
+.bomby.browser-dialog decoration { border-radius: 16px; }
+.bomby.browser-dialog #dialog-head {
+    min-height: 34px; padding: 11px 12px 0 22px;
+    border-radius: 15px 15px 0 0; border: 0; box-shadow: none;
+}
+.bomby.browser-dialog #dialog-head .heading {
+    font-size: 18px; font-weight: 600; letter-spacing: -.3px;
+}
+.bomby.browser-dialog #dialog-head button.icon {
+    min-width: 32px; min-height: 32px; padding: 0;
+}
+.bomby.browser-dialog .dialog-actions { margin: 9px 0 0; }
+.bomby.browser-dialog button.dialog-action {
+    min-height: 33px; border-radius: 19px; margin-left: 4px; padding: 0 15px;
+    border: 1px solid; font-weight: 500; box-shadow: none;
+}
+.bomby.browser-dialog entry, .bomby.browser-dialog combobox button {
+    min-height: 34px; padding: 0 11px; border-radius: 10px;
+    text-shadow: none; border: 1px solid;
+}
+/* X11 without a compositor paints transparent window corners black. */
+.bomby.solid-csd decoration, .bomby.browser-dialog.solid-csd decoration,
+.bomby.solid-csd #strip, .bomby.solid-csd #strip button.danger,
+.bomby.browser-dialog.solid-csd #dialog-head { border-radius: 0; }

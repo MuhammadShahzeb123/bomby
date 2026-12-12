@@ -8,7 +8,12 @@ fn clear(b: &Rc<Browser>, cache: bool) {
     } else {
         "Delete cookies, cache and website storage for this profile? You will be signed out."
     };
-    if !dialogs::confirm(b, question) {
+    let (title, action) = if cache {
+        ("Clear cache", "Clear cache")
+    } else {
+        ("Delete site data", "Delete data")
+    };
+    if !dialogs::confirm(b, title, action, question) {
         return;
     }
     let kinds = if cache {
@@ -48,7 +53,7 @@ fn clear(b: &Rc<Browser>, cache: bool) {
 }
 
 fn reset(b: &Rc<Browser>) {
-    if !dialogs::confirm(b,"Restore the original browser settings and disable extensions? Bookmarks, history, site data and keyring entries will stay on this device."){return;}
+    if !dialogs::confirm(b,"Reset settings", "Reset settings","Restore the original browser settings and disable extensions? Bookmarks, history, site data and keyring entries will stay on this device."){return;}
     let result = (|| -> anyhow::Result<()> {
         let db = &b.profile.db;
         let tx = db.0.unchecked_transaction()?;

@@ -165,7 +165,7 @@ fn installed(b: &Rc<Browser>, pane: &gtk::Box) {
             }
         }));
         remove.connect_clicked(clone!(@weak b, @weak pane => move |_| {
-            if !dialogs::confirm(&b, &format!("Remove {name} from this profile?")) {
+            if !dialogs::confirm(&b, "Remove extension", "Remove", &format!("Remove {name} and its local storage from this profile?")) {
                 return;
             }
             if let Err(e) = b

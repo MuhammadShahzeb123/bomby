@@ -125,7 +125,7 @@ fn load(b: &Rc<Browser>, pane: &gtk::Box, list: Option<List>, query: &str, offse
         }
         let delete = ui::icon("trash", 17, "Remove from list", "");
         delete.connect_clicked(clone!(@weak b, @weak group, @weak line => move |_| {
-            if list==Some(List::Bookmarks) && !dialogs::confirm(&b,"Remove this bookmark from all its folders?") {
+            if list==Some(List::Bookmarks) && !dialogs::confirm(&b,"Remove bookmark","Remove","Remove this bookmark from all its folders?") {
                 return;
             }
             let result = if let Some(list) = list {
@@ -222,7 +222,9 @@ pub(super) fn render(b: &Rc<Browser>, page: &gtk::Box, route: &str) {
             let sql = if list.is_none() {
                 if !dialogs::confirm(
                     &b,
-                    "Clear download history? Files will stay on this device.",
+                    "Clear download history",
+                    "Clear history",
+                    "Remove all downloads from this list? Files will stay on this device.",
                 ) {
                     return;
                 }
@@ -230,6 +232,8 @@ pub(super) fn render(b: &Rc<Browser>, page: &gtk::Box, route: &str) {
             } else {
                 if !dialogs::confirm(
                     &b,
+                    "Clear browsing history",
+                    "Clear history",
                     "Clear this profile’s history and saved startup session?",
                 ) {
                     return;

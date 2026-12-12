@@ -351,7 +351,7 @@ fn row(b: &Rc<Browser>, item: Saved) -> gtk::Box {
     let remove = ui::icon("close", 15, "Remove from reading list", "");
     ui::accessible_name(&remove, &format!("Remove saved page · {title}"));
     remove.connect_clicked(clone!(@weak b=>move |_| {
-        if dialogs::confirm(&b,"Remove this page from your reading list?") {
+        if dialogs::confirm(&b,"Remove from reading list","Remove","Remove this page from your reading list?") {
             match b.profile.db.remove_reading(&url) {
                 Ok(())=>b.reading_changed(),
                 Err(e)=>b.notify(&e.to_string()),

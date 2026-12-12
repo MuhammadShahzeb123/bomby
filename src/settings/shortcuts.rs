@@ -110,7 +110,7 @@ fn list(b: &Rc<Browser>, area: &gtk::Box, add: &Button) {
         let remove = ui::icon("trash", 17, "Remove shortcut", "");
         ui::accessible_name(&remove, &format!("Remove shortcut · {}", item.name));
         remove.connect_clicked(clone!(@weak b,@weak area,@weak add,@strong before=>move |_| {
-            if !dialogs::confirm(&b,&format!("Remove {} from new tabs?",before[index].name)){return;}
+            if !dialogs::confirm(&b,"Remove shortcut","Remove",&format!("Remove {} from new tabs?",before[index].name)){return;}
             let mut next=before.as_ref().clone();
             next.remove(index);
             if let Err(e)=links::save(&b.profile.db,&before,&next,false){return b.notify(&e.to_string());}

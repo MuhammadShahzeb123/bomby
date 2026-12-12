@@ -1,6 +1,7 @@
 use crate::{
     browser::Browser,
     data::{self, Store},
+    ui,
 };
 use glib::clone;
 use gtk::{
@@ -19,16 +20,43 @@ pub fn dialog(b: &Browser, title: &str, buttons: &[(&str, gtk::ResponseType)]) -
         buttons,
     );
     b.style_popup(&d);
-    if let Some(button) = d
-        .widget_for_response(Accept)
-        .or_else(|| d.widget_for_response(Close))
-    {
-        button.style_context().add_class("suggested-action");
-    }
-    d.content_area().set_margin(20);
-    d.content_area().set_spacing(10);
+    frame(&d, title, buttons);
     d.set_default_size(420, -1);
     d
+}
+
+/// Keep the same title, drag surface and controls on X11 and Wayland.
+/// File pickers are owned by GTK and retain their platform layout.
+pub(crate) fn frame(d: &Dialog, title: &str, buttons: &[(&str, gtk::ResponseType)]) {
+    let header = gtk::Box::new(gtk::Orientation::Horizontal, 12);
+    header.set_widget_name("dialog-head");
+    let heading = ui::label(title, "heading");
+    heading.set_ellipsize(gtk::pango::EllipsizeMode::End);
+    let dismiss = ui::icon("close", 17, "Dismiss dialog", "");
+    dismiss.connect_clicked(clone!(@weak d => move |_| d.response(gtk::ResponseType::DeleteEvent)));
+    header.pack_start(&heading, true, true, 0);
+    header.add(&dismiss);
+    header.show_all();
+    d.set_titlebar(Some(&header));
+    ui::class(d, "browser-dialog", true);
+    let primary = [Accept, Yes, Close]
+        .into_iter()
+        .find(|response| buttons.iter().any(|(_, id)| id == response));
+    for &(_, response) in buttons {
+        if let Some(button) = d.widget_for_response(response) {
+            if let Some(area) = button.parent() {
+                ui::class(&area, "dialog-actions", true);
+            }
+            ui::class(&button, "dialog-action", true);
+            ui::class(&button, "suggested-action", Some(response) == primary);
+        }
+    }
+    let area = d.content_area();
+    area.set_margin_start(20);
+    area.set_margin_end(20);
+    area.set_margin_top(14);
+    area.set_margin_bottom(20);
+    d.content_area().set_spacing(10);
 }
 pub fn choose(b: &Browser, title: &str, folder: bool) -> Option<PathBuf> {
     let d = gtk::FileChooserDialog::with_buttons(
@@ -56,17 +84,14 @@ pub fn choose(b: &Browser, title: &str, folder: bool) -> Option<PathBuf> {
     d.close();
     result
 }
-pub fn confirm(b: &Browser, message: &str) -> bool {
-    let d = gtk::MessageDialog::new(
-        Some(&b.window),
-        gtk::DialogFlags::MODAL,
-        gtk::MessageType::Question,
-        gtk::ButtonsType::OkCancel,
-        message,
-    );
+pub fn confirm(b: &Browser, title: &str, action: &str, message: &str) -> bool {
+    let d = dialog(b, title, &[("Cancel", Cancel), (action, Accept)]);
+    d.content_area().add(&ui::wrap(message, "body"));
+    d.set_default_response(Cancel);
+    d.show_all();
     let response = d.run();
     d.close();
-    response == gtk::ResponseType::Ok
+    response == Accept
 }
 pub fn profiles(b: &Rc<Browser>) {
     let d = dialog(

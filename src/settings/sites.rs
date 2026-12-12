@@ -108,7 +108,7 @@ impl Sites {
             row(&self.list, &name, &describe(record), &erase);
             let site = record.clone();
             erase.connect_clicked(clone!(@weak self as sites, @weak b => move |_| {
-                if !sites.busy.get() && dialogs::confirm(&b, &format!(
+                if !sites.busy.get() && dialogs::confirm(&b,"Delete site data","Delete data", &format!(
                     "Remove cookies, cache and storage for {name} and its subdomains? This may sign you out of this site."
                 )) {
                     sites.remove(&b, site.clone());

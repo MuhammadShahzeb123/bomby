@@ -93,3 +93,21 @@ ROOT .extension-initial { background: @tint; color: @accent; }
 ROOT #reading-panel #reading-save { background: @action; color: @surface; }
 ROOT #reading-panel #reading-save:hover { background: @accent; }
 ROOT #reading-panel #reading-save:disabled { background: @field; color: @subtle; }
+ROOT.browser-dialog #dialog-head { background: @surface; color: @ink; }
+ROOT.browser-dialog decoration { background: @surface; border-color: @line; }
+ROOT.browser-dialog button.dialog-action, ROOT.browser-dialog combobox button {
+    color: @accent; border-color: @line;
+}
+ROOT.browser-dialog button.dialog-action:hover { background: @tint; border-color: @accent; }
+ROOT.browser-dialog button.dialog-action.suggested-action {
+    background: @action; color: @surface; border-color: @action;
+}
+ROOT.browser-dialog button.dialog-action.suggested-action:hover {
+    background: @accent; border-color: @accent;
+}
+ROOT.browser-dialog button.dialog-action:disabled {
+    color: @disabled; background: @field; border-color: @line;
+}
+ROOT.browser-dialog button.dialog-action:focus {
+    outline-width: 0; box-shadow: 0 0 0 2px @accent;
+}

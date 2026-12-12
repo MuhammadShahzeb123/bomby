@@ -100,17 +100,21 @@ pub fn started(profile: &Rc<Profile>, d: &Download) {
             };
             download.set_allow_overwrite(confirm);
             download.set_destination(&gio::File::for_path(&path).uri());
+            let buttons = [
+                ("Cancel download", gtk::ResponseType::Cancel),
+                ("Hide", gtk::ResponseType::Close),
+            ];
             let progress = gtk::Dialog::with_buttons(
                 Some("Downloading"),
                 parent.as_ref(),
                 gtk::DialogFlags::DESTROY_WITH_PARENT,
-                &[
-                    ("Cancel download", gtk::ResponseType::Cancel),
-                    ("Hide", gtk::ResponseType::Close),
-                ],
+                &buttons,
             );
+            crate::ui::class(&progress, "bomby", true);
+            crate::ui::class(&progress, "popup", true);
+            crate::ui::class(&progress, "dark", parent.as_ref().is_some_and(|p| p.style_context().has_class("dark")));
+            crate::dialogs::frame(&progress, "Downloading", &buttons);
             let content = progress.content_area();
-            content.set_margin(18);
             content.set_spacing(12);
             let label = crate::ui::label(&filename, "body");
             label.set_ellipsize(gtk::pango::EllipsizeMode::Middle);
