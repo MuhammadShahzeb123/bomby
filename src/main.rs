@@ -12,6 +12,7 @@ mod permission;
 mod profile;
 mod reading;
 mod sandbox;
+mod session;
 mod settings;
 mod shortcuts;
 mod takeout;
@@ -105,9 +106,6 @@ fn main() -> glib::ExitCode {
                     return 2;
                 }
             }
-        }
-        if urls.is_empty() && !profile.private() && !browser::Browser::has_windows(&profile) {
-            urls = profile.startup();
         }
         trace(timing.then_some(start), "profile ready");
         browser::Browser::open(app, profile, urls, timing.then_some(start));

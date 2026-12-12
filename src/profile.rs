@@ -199,20 +199,6 @@ impl Profile {
             .map(|value| f64::from(value) / 100.)
             .unwrap_or_else(|| self.zoom())
     }
-    pub fn startup(&self) -> Vec<String> {
-        match self.db.get("startup", "new").as_str() {
-            "restore" if self.db.flag("history", true) => {
-                serde_json::from_str::<Vec<String>>(&self.db.get("session", "[]"))
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|url| crate::data::web_url(url).is_some())
-                    .take(50)
-                    .collect()
-            }
-            "pages" => self.db.startup_urls().unwrap_or_default(),
-            _ => vec![],
-        }
-    }
     fn install_extensions(self: &Rc<Self>, engine: &Engine) -> Result<()> {
         engine.channels.borrow_mut().clear();
         engine

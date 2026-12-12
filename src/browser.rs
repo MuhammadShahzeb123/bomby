@@ -63,16 +63,20 @@ impl Browser {
                 .collect()
         })
     }
-    pub fn has_windows(profile: &Rc<Profile>) -> bool {
-        !Self::windows(profile).is_empty()
-    }
-
     pub fn open(
         app: &gtk::Application,
         profile: Rc<Profile>,
         urls: Vec<String>,
         timing: Option<Instant>,
     ) {
+        let launch = if profile.private() || !Self::windows(&profile).is_empty() {
+            crate::session::Launch {
+                urls,
+                ..Default::default()
+            }
+        } else {
+            crate::session::Launch::first(&profile.db, urls)
+        };
         let window = ApplicationWindow::new(app);
         let area = gtk::gdk::Display::default()
             .and_then(|d| d.primary_monitor().or_else(|| d.monitor(0)))
@@ -189,23 +193,27 @@ impl Browser {
                 glib::Propagation::Proceed
             }),
         );
-        if urls.is_empty() {
+        if launch.urls.is_empty() {
             b.new_tab(None);
         } else {
-            for (index, url) in urls.into_iter().enumerate() {
+            for (index, url) in launch.urls.into_iter().enumerate() {
                 if data::web_url(&url).is_some() {
                     // Set the real title, address and loading indicator before
                     // starting WebKit's processes or loading extensions.
                     let tab = b.queue_site(&url);
-                    if index == 0 {
+                    tab.pinned.set(index < launch.pinned);
+                    if index == launch.selected {
                         tab.loading(true);
                         b.activate(&tab);
                     }
-                } else if index == 0 {
+                } else if index == launch.selected {
                     b.new_tab(Some(&url));
                 } else {
                     b.background(&url);
                 }
+            }
+            if launch.pinned > 0 {
+                b.fit_tabs();
             }
         }
         crate::trace(timing, "tabs ready");
@@ -241,23 +249,15 @@ impl Browser {
     }
 
     fn save_session(&self) {
-        if self.saved.replace(true)
-            || self.profile.private()
-            || !self.profile.db.flag("history", true)
-            || self.profile.db.get("startup", "new") != "restore"
-        {
+        if self.saved.replace(true) || self.profile.private() {
             return;
         }
-        let urls: Vec<String> = self
-            .tabs
-            .borrow()
+        let tabs = self.tabs.borrow();
+        let pages = tabs
             .iter()
-            .map(|t| t.url())
-            .filter(|url| data::web_url(url).is_some())
-            .take(50)
-            .collect();
-        if let Ok(value) = serde_json::to_string(&urls) {
-            let _ = self.profile.db.set("session", &value);
+            .map(|t| (t.url(), t.pinned.get(), self.is_active(t)));
+        if let Err(error) = crate::session::save(&self.profile.db, pages) {
+            eprintln!("Could not save open tabs: {error}");
         }
     }
 
@@ -308,7 +308,12 @@ impl Browser {
             return self.notify(&e.to_string());
         }
         if key == "history" && value == "0" || key == "startup" && value != "restore" {
-            let _ = self.profile.db.set("session", "[]");
+            if let Err(error) = self.profile.db.0.execute(
+                "DELETE FROM prefs WHERE key IN ('session','session_active') OR (key='pinned_tabs' AND ?)",
+                [key == "history"],
+            ) {
+                self.notify(&error.to_string());
+            }
         }
         self.changed(key);
     }
@@ -430,16 +435,7 @@ impl Browser {
 
     pub fn open_profile(self: &Rc<Self>, name: &str) {
         match Profile::open(name, false) {
-            Ok(profile) => Self::open(
-                &self.window.application().unwrap(),
-                profile.clone(),
-                if Self::has_windows(&profile) {
-                    vec![]
-                } else {
-                    profile.startup()
-                },
-                None,
-            ),
+            Ok(profile) => Self::open(&self.window.application().unwrap(), profile, vec![], None),
             Err(e) => self.notify(&e.to_string()),
         }
     }

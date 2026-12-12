@@ -190,7 +190,7 @@ fn startup(b: &Rc<Browser>, pane: &gtk::Box) {
             ("pages", "Open specific pages"),
         ],
     );
-    pane.add(&ui::wrap("Continue where you left off restores up to 50 web tabs from the last closed regular window. It needs browsing history to be on.","muted"));
+    pane.add(&ui::wrap("With history on, pinned websites reopen from the last closed regular window. Continue where you left off also restores your other websites and selected tab, up to 50 tabs in total.","muted"));
     heading(pane, "Startup pages");
     let area = group(pane);
     let pages = b.profile.db.startup_urls().unwrap_or_default();
@@ -245,7 +245,7 @@ fn privacy(b: &Rc<Browser>, pane: &gtk::Box) {
             &area,
             "history",
             "Save browsing history",
-            "Turning this off also clears the saved startup session.",
+            "Turning this off also clears saved tabs, including pins.",
             true,
         );
         let history = button(

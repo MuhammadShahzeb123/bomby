@@ -234,7 +234,7 @@ pub(super) fn render(b: &Rc<Browser>, page: &gtk::Box, route: &str) {
                 ) {
                     return;
                 }
-                "DELETE FROM pages WHERE list='History';DELETE FROM prefs WHERE key='session';"
+                "DELETE FROM pages WHERE list='History';DELETE FROM prefs WHERE key IN ('session','session_active','pinned_tabs');"
             };
             if let Err(e) = b.profile.db.0.execute_batch(sql) {
                 return b.notify(&e.to_string());

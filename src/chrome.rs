@@ -384,6 +384,12 @@ fn provider(prefs: &Value) -> Option<&'static str> {
     }
 }
 
+const SETTINGS_VERSION: u32 = 3;
+
+fn settings_version(db: &Store) -> u32 {
+    db.get("chrome_settings_version", "").parse().unwrap_or(0)
+}
+
 fn settings(db: &Store, dir: &Path) -> Result<usize> {
     let prefs: Value = serde_json::from_str(&files::text(dir, "Preferences", 32 * MIB)?)?;
     ensure!(prefs.is_object(), "Expected a Preferences object");
@@ -401,9 +407,15 @@ fn settings(db: &Store, dir: &Path) -> Result<usize> {
     }
     // A profile migrated by an older Bomby can receive newly supported
     // settings once without replaying preferences the user already changed.
-    if db.get("chrome_settings_version", "") != "2" {
+    let version = settings_version(db);
+    if version < 2 {
         count += crate::shortcuts::import(db, &prefs)? + blocked_permissions(db, &prefs)?;
-        db.set("chrome_settings_version", "2")?;
+    }
+    if version < 3 {
+        count += crate::session::import_pins(db, &prefs)?;
+    }
+    if version < SETTINGS_VERSION {
+        db.set("chrome_settings_version", &SETTINGS_VERSION.to_string())?;
     }
     Ok(count)
 }
@@ -587,7 +599,7 @@ pub fn migrate(root: &Path, source: &Source, options: Options) -> Result<Report>
     // concurrent imports never upgrade a stale read transaction.
     let tx = rusqlite::Transaction::new_unchecked(&db.0, rusqlite::TransactionBehavior::Immediate)?;
     if options.settings
-        && (!db.flag("imported_preferences", false) || db.get("chrome_settings_version", "") != "2")
+        && (!db.flag("imported_preferences", false) || settings_version(&db) < SETTINGS_VERSION)
         && dir.join("Preferences").exists()
     {
         match section(&db, || settings(&db, dir)) {

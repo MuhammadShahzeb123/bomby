@@ -43,6 +43,10 @@ def seed(server_url):
             "bookmark_bar": {"show_on_all_tabs": True},
             "download": {"prompt_for_download": False},
             "intl": {"selected_languages": "en-GB,en"},
+            "pinned_tabs": [
+                {"url": server_url + "/bravo"},
+                {"url": "https://skip.example/?code=never-import-this-fixture"},
+            ] if folder == second else [],
             "custom_links": {"initialized": True, "list": [
                 {"title": "From Chrome", "url": server_url + "/alpha"},
                 {"title": "Excluded", "url": "https://skip.example/?code=never-import-this-fixture"},
@@ -375,6 +379,8 @@ def validate_import():
         ("Bookmarks", 2), ("History", HISTORY_ROWS)]
     assert query(work, "SELECT folder FROM bookmark_paths WHERE toolbar") == [("Tools",)]
     assert query("Chrome-Profile-2", "SELECT title FROM pages") == [("Personal",)]
+    pins = dict(query("Chrome-Profile-2", "SELECT key,value FROM prefs"))["pinned_tabs"]
+    assert json.loads(pins) == [server_url + "/bravo"]
     prefs = dict(query(work, "SELECT key,value FROM prefs"))
     assert prefs["display_name"] == "Research" and prefs["language"] == "en-GB"
     assert prefs["bookmarks_bar"] == "1"
@@ -571,6 +577,42 @@ def preferences(name, **prefs):
     with sqlite3.connect(profile / "browser.sqlite") as db:
         db.execute("CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
         db.executemany("INSERT OR REPLACE INTO prefs VALUES (?,?)", prefs.items())
+
+
+def pinned_session():
+    name = "Chrome-Profile-2"
+    command = [sys.argv[1], "--profile", name]
+    preferences(name, startup="restore")
+    background_requested.clear()
+    subprocess.run(command, check=True, timeout=15)
+    page("New tab")
+    element("Manage profiles · Personal", "push button")
+    navigate(server_url + "/alpha")
+    page("Alpha")
+    assert not background_requested.is_set(), "The imported pin loaded before selection"
+    key("ctrl+1")
+    page("Bravo")
+    assert background_requested.is_set()
+    key("ctrl+2")
+    page("Alpha")
+    key("ctrl+shift+w")
+    page("History")
+    state = dict(query(name, "SELECT key,value FROM prefs"))
+    assert json.loads(state["pinned_tabs"]) == [server_url + "/bravo"]
+    assert json.loads(state["session"]) == [server_url + "/alpha"]
+    assert state["session_active"] == "1"
+    background_requested.clear()
+    subprocess.run(command, check=True, timeout=15)
+    page("Alpha")
+    assert not background_requested.is_set(), "A restored background pin made a request"
+    key("ctrl+1")
+    page("Bravo")
+    key("ctrl+w")
+    page("Alpha")
+    key("ctrl+shift+w")
+    page("History")
+    assert dict(query(name, "SELECT key,value FROM prefs"))["pinned_tabs"] == "[]"
+    print("Imported a deferred pin, restored the selected website and removed the pin.")
 
 
 def interaction():
@@ -913,6 +955,7 @@ if __name__ == "__main__":
     try:
         migrate()
         movement()
+        pinned_session()
         archive()
         interaction()
         unloading()

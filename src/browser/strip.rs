@@ -250,7 +250,7 @@ impl Browser {
             }),
         );
     }
-    fn fit_tabs(self: &Rc<Self>) {
+    pub(super) fn fit_tabs(self: &Rc<Self>) {
         let tabs = self.tabs.borrow();
         let w = self.window.allocated_width();
         let width = tab_width(
