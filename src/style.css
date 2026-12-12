@@ -1,0 +1,24 @@
+#bar { background: #f9fbfc; padding: 6px 9px; border-bottom: 1px solid #dfe5e9; }
+#bar button, #tabs header button { background: transparent; box-shadow: none; border: 0; color: #32465a; min-height: 28px; min-width: 28px; padding: 2px; border-radius: 9px; }
+#bar button:hover, #tabs header button:hover { background: #dce8ed; }
+#bar button:disabled { color: #aebac3; }
+#bar #profile { background: #d9eee9; padding: 2px 12px; color: #155e54; font-weight: bold; border-radius: 17px; }
+#bar #profile.private { background: #ece5fc; color: #6740a2; }
+#bar entry, #home entry { background: #edf2f5; color: #193443; border: 1px solid transparent; border-radius: 22px; box-shadow: none; min-height: 32px; padding: 0 14px; }
+#bar entry:focus, #home entry:focus { border-color: #1d9186; background: white; }
+#bar entry image, #home entry image { color: #48717a; margin-right: 7px; }
+#tabs { border: none; }
+#tabs header { background: #e9eff3; padding: 3px 6px 0; border: 0; }
+#tabs header tab { background: transparent; border-radius: 10px 10px 0 0; padding: 1px 5px 1px 14px; color: #4c6275; box-shadow: none; margin: 0 1px; }
+#tabs header tab:checked { background: white; color: #123a40; }
+#tabs header button { min-width: 20px; min-height: 20px; }
+#home { background: linear-gradient(165deg, #f8fafc 10%, #edf6f6 75%, #e8f1f5); color: #173c43; }
+#home.private { background: linear-gradient(160deg, #f8f6fc 5%, #ece8f7); color: #49386c; }
+#home #wordmark { font-size: 46px; font-weight: 800; letter-spacing: -2px; }
+#home #caption { color: #5a7081; font-size: 14px; }
+#home entry { background: white; min-height: 52px; border-radius: 27px; padding: 0 20px; font-size: 16px; box-shadow: 0 4px 14px rgba(27,71,79,.09); border-color: #dce7ea; }
+#home button { background: transparent; box-shadow: none; border-color: transparent; border-radius: 12px; color: #345464; padding: 12px; }
+#home button:hover { background: rgba(255,255,255,.85); border-color: #dae8e9; }
+#home button image { color: #148073; }
+#notice { background: #fff3da; color: #553b1e; padding: 6px; }
+#preferences label.heading { font-weight: bold; color: #168276; margin-top: 8px; }

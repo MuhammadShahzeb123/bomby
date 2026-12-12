@@ -1,0 +1,337 @@
+use anyhow::{bail, ensure, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use scraper::{Html, Selector};
+use serde_json::Value;
+use std::{
+    fs,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+};
+use url::Url;
+
+pub fn root() -> PathBuf {
+    glib::user_data_dir().join("bomby/profiles")
+}
+
+pub fn profile_dir(root: &Path, name: &str) -> Result<PathBuf> {
+    ensure!(
+        (1..=32).contains(&name.len())
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-'),
+        "Use 1–32 letters, numbers, hyphens or underscores for the profile name."
+    );
+    let dir = root.join(name);
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)?;
+    ensure!(
+        !dir.is_symlink(),
+        "Profile directories cannot be symbolic links."
+    );
+    Ok(dir)
+}
+
+pub fn web_url(input: &str) -> Option<Url> {
+    if input
+        .chars()
+        .any(|c| c.is_control() || matches!(c,'\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+    {
+        return None;
+    }
+    let url = Url::parse(input).ok()?;
+    (matches!(url.scheme(), "http" | "https")
+        && url.has_host()
+        && url.username().is_empty()
+        && url.password().is_none())
+    .then_some(url)
+}
+pub const ENGINES: &[(&str, &str)] = &[
+    ("Google", "https://www.google.com/search"),
+    ("DuckDuckGo", "https://duckduckgo.com/"),
+    ("Bing", "https://www.bing.com/search"),
+    ("Brave", "https://search.brave.com/search"),
+];
+pub fn resolve(input: &str, engine: &str) -> Result<String> {
+    let s = input.trim();
+    ensure!(!s.is_empty(), "Enter a URL or search.");
+    if let Some(url) = web_url(s) {
+        return Ok(url.into());
+    }
+    let host = s.split(['/', '?', '#']).next().unwrap_or_default();
+    if let Some((_, port)) = host.rsplit_once(':') {
+        if port.parse::<u16>().is_err() && !host.ends_with(']') && !host.contains(' ') {
+            bail!("Only HTTP and HTTPS addresses without embedded credentials are supported.")
+        }
+    }
+    if !host.contains(char::is_whitespace) && !host.contains('@') && !s.contains("://") {
+        let local = host.split(':').next() == Some("localhost")
+            || host.starts_with("[::1]")
+            || host.starts_with("127.");
+        let scheme = if local { "http" } else { "https" };
+        if let Some(url) = web_url(&format!("{scheme}://{s}")) {
+            if local || host.contains('.') || host.starts_with('[') || host.contains(':') {
+                return Ok(url.into());
+            }
+        }
+    }
+    ensure!(!s.contains("://"), "Invalid web address.");
+    let endpoint = ENGINES
+        .iter()
+        .find(|e| e.0 == engine)
+        .unwrap_or(&ENGINES[0])
+        .1;
+    Ok(Url::parse_with_params(endpoint, [("q", s)])?.into())
+}
+
+pub struct Store(pub Connection);
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum List {
+    Bookmarks,
+    History,
+}
+impl List {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Bookmarks => "Bookmarks",
+            Self::History => "History",
+        }
+    }
+}
+
+impl Store {
+    pub fn open(dir: Option<&Path>) -> Result<Self> {
+        let db = match dir {
+            Some(dir) => Connection::open(dir.join("browser.sqlite"))?,
+            None => Connection::open_in_memory()?,
+        };
+        db.execute_batch("PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS prefs(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS pages(list TEXT, url TEXT, title TEXT NOT NULL, stamp INTEGER NOT NULL, PRIMARY KEY(list,url));
+            CREATE INDEX IF NOT EXISTS recent ON pages(list,stamp DESC);
+            CREATE TABLE IF NOT EXISTS extensions(name TEXT PRIMARY KEY, contents TEXT NOT NULL, enabled INTEGER NOT NULL);")?;
+        Ok(Self(db))
+    }
+    pub fn get(&self, key: &str, default: &str) -> String {
+        self.0
+            .query_row("SELECT value FROM prefs WHERE key=?", [key], |r| r.get(0))
+            .unwrap_or_else(|_| default.into())
+    }
+    pub fn flag(&self, key: &str, default: bool) -> bool {
+        self.get(key, if default { "1" } else { "0" }) == "1"
+    }
+    pub fn set(&self, key: &str, value: &str) -> Result<()> {
+        self.0
+            .execute("INSERT OR REPLACE INTO prefs VALUES (?,?)", [key, value])?;
+        Ok(())
+    }
+    pub fn contains(&self, list: List, url: &str) -> bool {
+        self.0
+            .query_row(
+                "SELECT 1 FROM pages WHERE list=? AND url=?",
+                [list.title(), url],
+                |_| Ok(()),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .is_some()
+    }
+    pub fn remove(&self, list: List, url: Option<&str>) -> Result<()> {
+        self.0.execute(
+            "DELETE FROM pages WHERE list=?1 AND (?2 IS NULL OR url=?2)",
+            params![list.title(), url],
+        )?;
+        Ok(())
+    }
+    pub fn save(&self, list: List, url: &str, title: &str) -> Result<()> {
+        let url = web_url(url).context("Only regular web pages can be saved.")?;
+        self.0.execute(
+            "INSERT OR REPLACE INTO pages VALUES (?,?,?,unixepoch('subsec')*1000000)",
+            [list.title(), url.as_str(), title],
+        )?;
+        Ok(())
+    }
+    pub fn pages(&self, list: List, query: &str, limit: i64) -> Result<Vec<(String, String)>> {
+        let mut stmt=self.0.prepare("SELECT url,title FROM pages WHERE list=? AND instr(lower(title||' '||url),lower(?))>0 ORDER BY stamp DESC,rowid DESC LIMIT ?")?;
+        let rows = stmt.query_map(params![list.title(), query, limit], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn import(&self, source: &str) -> Result<(List, usize)> {
+        let data = source.trim_start_matches('\u{feff}').trim_start();
+        let tx = self.0.unchecked_transaction()?;
+        let mut insert = tx.prepare_cached(
+            "INSERT OR IGNORE INTO pages VALUES (?,?,?,coalesce(?,unixepoch()*1000000))",
+        )?;
+        let mut count = 0;
+        let mut add = |list: List, raw: &str, title: &str, time: Option<i64>| -> Result<()> {
+            if let Some(url) = web_url(raw) {
+                let title: String = title
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(512)
+                    .collect();
+                count += insert.execute(params![list.title(), url.as_str(), title, time])?;
+            }
+            Ok(())
+        };
+        let list = if data.starts_with('<') {
+            ensure!(
+                data.to_ascii_lowercase().contains("netscape-bookmark-file"),
+                "Select a Chrome bookmarks HTML export."
+            );
+            let doc = Html::parse_document(data);
+            for link in doc.select(&Selector::parse("a[href]").unwrap()) {
+                let stamp = link
+                    .value()
+                    .attr("add_date")
+                    .and_then(|v| v.parse::<i64>().ok())
+                    .and_then(|v| v.checked_mul(1_000_000));
+                add(
+                    List::Bookmarks,
+                    link.value().attr("href").unwrap(),
+                    &link.text().collect::<String>(),
+                    stamp,
+                )?;
+            }
+            List::Bookmarks
+        } else {
+            let json: Value = serde_json::from_str(data)
+                .context("Expected bookmarks HTML or Google Takeout JSON.")?;
+            if let Some(history) = json["Browser History"].as_array() {
+                for item in history {
+                    ensure!(
+                        item.is_object(),
+                        "This history export is encrypted or invalid."
+                    );
+                    add(
+                        List::History,
+                        item["url"].as_str().unwrap_or_default(),
+                        item["title"].as_str().unwrap_or_default(),
+                        item["time_usec"].as_i64(),
+                    )?;
+                }
+                List::History
+            } else {
+                let roots = json["roots"]
+                    .as_object()
+                    .context("Unsupported export format.")?;
+                let mut todo: Vec<_> = roots.values().collect();
+                while let Some(node) = todo.pop() {
+                    if let Some(children) = node["children"].as_array() {
+                        todo.extend(children);
+                    }
+                    if let Some(url) = node["url"].as_str() {
+                        add(
+                            List::Bookmarks,
+                            url,
+                            node["name"].as_str().unwrap_or_default(),
+                            None,
+                        )?;
+                    }
+                }
+                List::Bookmarks
+            }
+        };
+        drop(insert);
+        tx.commit()?;
+        Ok((list, count))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn addresses_and_queries() {
+        assert_eq!(
+            resolve("rust-lang.org", "").unwrap(),
+            "https://rust-lang.org/"
+        );
+        assert_eq!(
+            resolve("localhost:9000/x", "").unwrap(),
+            "http://localhost:9000/x"
+        );
+        assert_eq!(resolve("[::1]:8000", "").unwrap(), "http://[::1]:8000/");
+        assert_eq!(
+            resolve("cats & dogs", "DuckDuckGo").unwrap(),
+            "https://duckduckgo.com/?q=cats+%26+dogs"
+        );
+        for bad in [
+            "javascript:alert(1)",
+            "file:///etc/hosts",
+            "https://a:b@example.com",
+            "data:text/plain,foo",
+        ] {
+            assert!(resolve(bad, "").is_err())
+        }
+    }
+    #[test]
+    fn profile_paths() {
+        for name in [".", "../Test", "", "a/b", "a b", "a\\b"] {
+            assert!(profile_dir(Path::new("/"), name).is_err());
+        }
+    }
+    #[test]
+    fn bookmarks() {
+        let db = Store::open(None).unwrap();
+        let html = r#"<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://example.org">A &amp; B</A><DT><A HREF="javascript:void()">Bad</A></DL>"#;
+        assert_eq!(db.import(html).unwrap(), (List::Bookmarks, 1));
+        assert_eq!(db.import(html).unwrap().1, 0);
+        assert_eq!(
+            db.pages(List::Bookmarks, "example", 10).unwrap()[0].1,
+            "A & B"
+        );
+        assert_eq!(
+            db.import(
+                r#"{"roots":{"bar":{"children":[{"name":"Rust","url":"https://rust-lang.org"}]}}}"#
+            )
+            .unwrap()
+            .1,
+            1
+        );
+    }
+    #[test]
+    fn takeout_and_rollback() {
+        let db = Store::open(None).unwrap();
+        assert!(db
+            .import(r#"{"Browser History":[{"url":"https://rollback.test"},"Encrypted"]}"#)
+            .is_err());
+        assert_eq!(db.import(r#"{"Browser History":[{"url":"https://a.test","time_usec":1},{"url":"https://b.test","time_usec":2}]}"#).unwrap().1,2);
+        let rows = db.pages(List::History, "", 10).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].0, "https://b.test/");
+        db.remove(List::History, None).unwrap();
+        assert!(db.pages(List::History, "", 10).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn bulk_history_import() {
+    use std::fmt::Write;
+    let db = Store::open(None).unwrap();
+    let mut json = String::from(r#"{"Browser History":["#);
+    for n in 0..10_000 {
+        if n > 0 {
+            json.push(',');
+        }
+        write!(
+            &mut json,
+            r#"{{"title":"Page {n}","url":"https://example.test/{n}","time_usec":{n}}}"#
+        )
+        .unwrap();
+    }
+    json.push_str("]}");
+    let start = std::time::Instant::now();
+    assert_eq!(db.import(&json).unwrap(), (List::History, 10_000));
+    eprintln!(
+        "10,000 synthetic history URLs into in-memory SQLite in {:?}",
+        start.elapsed()
+    );
+    assert_eq!(db.pages(List::History, "", 1).unwrap()[0].1, "Page 9999");
+    assert_eq!(db.import(&json).unwrap().1, 0);
+}

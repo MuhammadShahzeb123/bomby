@@ -1,0 +1,7 @@
+body {
+  max-width: 62ch !important;
+  margin: 12vh auto !important;
+  font: 20px/1.65 Georgia, serif !important;
+  background: #fcf6e5 !important;
+  color: #23352e !important;
+}

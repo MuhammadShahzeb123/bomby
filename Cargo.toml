@@ -1,0 +1,26 @@
+[package]
+name = "bomby"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.91"
+description = "An experimental Linux web browser with a Rust desktop UI and WebKitGTK"
+
+[dependencies]
+gtk = { version = "0.18", features = ["v3_24"] }
+glib = "0.18"
+gio = "0.18"
+javascriptcore-rs = "1.1"
+webkit2gtk = {version = "2.0", features = ["v2_40"]}
+rusqlite = {version = "0.37", features = ["bundled"]}
+url = "2.5"
+serde_json = "1"
+serde = {version = "1", features = ["derive"]}
+scraper = {version = "0.24", default-features = false}
+anyhow = "1"
+
+[profile.dev]
+debug = 0
+incremental = false
+
+[profile.release]
+strip = true
