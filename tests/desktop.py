@@ -363,7 +363,7 @@ def desktop():
                 yield from walk(win)
 
 
-def element(name, role=None, desc=None):
+def element(name, role=None, desc=None, seconds=20):
     def look():
         for node in desktop():
             if node.get_name() != name:
@@ -374,7 +374,7 @@ def element(name, role=None, desc=None):
                 continue
             if node.get_state_set().contains(Atspi.StateType.SHOWING):
                 return node
-    return wait(look, name)
+    return wait(look, name, seconds)
 
 
 def click(name, role="push button", desc=None):

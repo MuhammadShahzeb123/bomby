@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# Full desktop test. Never discover Chrome outside this temporary home.
+# Run the full suite, or pass --large-import after the path to the executable
+# for a timed migration of 250,000 synthetic visits in two Chrome profiles.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+case "${2:-}" in
+    "") script=tests/desktop.py ;;
+    --large-import) script=tests/large_import.py ;;
+    *) echo "Usage: $0 [executable [--large-import]]" >&2; exit 2 ;;
+esac
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 unset CHROME_USER_DATA_DIR CHROME_CONFIG_HOME NO_AT_BRIDGE
@@ -19,5 +25,5 @@ xvfb-run -a -s '-screen 0 1280x900x24 -noreset -r' dbus-run-session -- bash -eu 
         sleep .05
     done
     xdotool get_desktop >/dev/null
-    python3 -u tests/desktop.py "$0"
-' "${1:-target/release/bomby}"
+    python3 -B -u "$1" "$0"
+' "${1:-target/release/bomby}" "$script"
