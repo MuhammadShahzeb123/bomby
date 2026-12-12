@@ -72,8 +72,11 @@ impl Profile {
             context
         })
     }
-    pub fn engine(self: &Rc<Self>) -> &Engine {
-        self.engine.get_or_init(|| {
+    pub fn engine(self: &Rc<Self>) -> Option<&Engine> {
+        if !crate::sandbox::available() {
+            return None;
+        }
+        Some(self.engine.get_or_init(|| {
             let context = if let Some(dir) = &self.dir {
                 let data = WebsiteDataManager::builder()
                     .base_data_directory(dir.join("web").to_string_lossy().as_ref())
@@ -110,7 +113,7 @@ impl Profile {
                 eprintln!("Extensions: {e}")
             }
             engine
-        })
+        }))
     }
     pub fn refresh(&self) {
         if let Some(engine) = self.engine.get() {

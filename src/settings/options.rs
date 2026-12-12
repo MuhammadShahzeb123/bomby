@@ -16,7 +16,10 @@ fn clear(b: &Rc<Browser>, cache: bool) {
     } else {
         WebsiteDataTypes::ALL
     };
-    let Some(manager) = b.profile.engine().context.website_data_manager() else {
+    let Some(engine) = b.profile.engine() else {
+        return b.notify(crate::sandbox::HELP);
+    };
+    let Some(manager) = engine.context.website_data_manager() else {
         return b.notify("Website storage unavailable.");
     };
     let weak = glib::SendWeakRef::from(b.notice.downgrade());

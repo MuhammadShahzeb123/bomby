@@ -227,12 +227,10 @@ impl Browser {
             }
             if let Some(pending) = tab.pending.take() {
                 pending.open(self, &tab);
-                if active {
+                if let Some(web) = tab.web().filter(|_| active) {
                     crate::trace(timing, "first web view ready");
                     if !self.location.address.has_focus() {
-                        if let Some(web) = tab.web() {
-                            web.grab_focus();
-                        }
+                        web.grab_focus();
                     }
                 }
             }
@@ -514,8 +512,7 @@ impl Browser {
         tab.trail.navigate(tab, &url);
         if let Some(route) = data::internal(&url) {
             self.render_local(tab, route);
-        } else {
-            let web = tab.web().unwrap_or_else(|| self.attach(tab, None));
+        } else if let Some(web) = tab.web().or_else(|| self.attach(tab, &url)) {
             tab.failed.set(false);
             web.load_uri(&url);
         }

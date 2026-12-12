@@ -156,6 +156,7 @@ impl Extension {
         let ext: Self = serde_json::from_str(&source)?;
         ensure!(ext.name == name, "Extension identity mismatch");
         let page = select(&ext).context("The requested extension page is unavailable")?;
+        ensure!(crate::sandbox::available(), crate::sandbox::HELP);
         let context = WebContext::new_ephemeral();
         context.set_sandbox_enabled(true);
         let manager = UserContentManager::new();

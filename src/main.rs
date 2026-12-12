@@ -11,6 +11,7 @@ mod home;
 mod permission;
 mod profile;
 mod reading;
+mod sandbox;
 mod settings;
 mod shortcuts;
 mod takeout;

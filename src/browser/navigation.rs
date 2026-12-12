@@ -35,7 +35,9 @@ impl Pending {
     }
 
     pub fn open(self, b: &Rc<Browser>, tab: &Rc<Tab>) {
-        let web = b.attach(tab, None);
+        let Some(web) = b.attach(tab, &self.url) else {
+            return;
+        };
         web.set_is_muted(self.muted);
         let restored = self.state.and_then(|state| {
             web.restore_session_state(&state);

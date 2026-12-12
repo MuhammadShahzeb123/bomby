@@ -6,6 +6,9 @@ stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 packaging/stage.sh "$stage"
 mkdir -p "$stage/DEBIAN"
+install -Dm644 packaging/apparmor.bomby "$stage/etc/apparmor.d/bomby"
+install -m755 packaging/deb-postinst "$stage/DEBIAN/postinst"
+printf '%s\n' /etc/apparmor.d/bomby > "$stage/DEBIAN/conffiles"
 arch=$(dpkg --print-architecture)
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
 cat > "$stage/DEBIAN/control" <<CONTROL
@@ -17,7 +20,7 @@ Architecture: $arch
 Maintainer: Bomby contributors <108876799+MuhammadShahzeb123@users.noreply.github.com>
 Homepage: https://github.com/MuhammadShahzeb123/bomby
 Depends: libc6 (>= 2.39), libgtk-3-0t64, libwebkit2gtk-4.1-0 (>= 2.40), libsecret-tools, xdg-utils, fonts-ubuntu | fonts-cantarell | fonts-dejavu-core, adwaita-icon-theme
-Recommends: gnome-keyring
+Recommends: gnome-keyring, apparmor (>= 4.0)
 Description: Experimental Rust browser for Linux using WebKitGTK
  Includes local profiles, private windows and local Chrome profile import.
 CONTROL

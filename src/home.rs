@@ -138,7 +138,10 @@ fn shortcuts(b: &Rc<Browser>) -> gtk::Grid {
 }
 
 pub fn build(b: &Rc<Browser>) -> gtk::Box {
-    if !b.profile.private() && b.profile.db.get("start_design", "silk") == "glass" {
+    if !b.profile.private()
+        && b.profile.db.get("start_design", "silk") == "glass"
+        && crate::sandbox::available()
+    {
         return crate::glass::build(b);
     }
     native(b)

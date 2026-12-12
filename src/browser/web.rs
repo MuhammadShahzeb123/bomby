@@ -30,10 +30,22 @@ fn history_enabled(b: &Browser, tab: &Tab, web: &WebView) -> bool {
 }
 
 impl Browser {
-    pub(super) fn attach(self: &Rc<Self>, tab: &Rc<Tab>, related: Option<&WebView>) -> WebView {
+    pub(super) fn attach(self: &Rc<Self>, tab: &Rc<Tab>, uri: &str) -> Option<WebView> {
+        let Some(engine) = self.profile.engine() else {
+            self.show_problem(tab, data::web_url(uri), Problem::Sandbox);
+            return None;
+        };
+        Some(self.mount(tab, engine, None))
+    }
+
+    fn mount(
+        self: &Rc<Self>,
+        tab: &Rc<Tab>,
+        engine: &crate::profile::Engine,
+        related: Option<&WebView>,
+    ) -> WebView {
         tab.reset();
         tab.icon("globe");
-        let engine = self.profile.engine();
         let builder = WebView::builder()
             .settings(&engine.settings)
             .user_content_manager(&engine.content);
@@ -269,8 +281,9 @@ impl Browser {
                 if !action.is_user_gesture() {
                     return None;
                 }
+                let engine = b.profile.engine()?;
                 let tab = b.add_tab(b.active().as_ref());
-                let popup = b.attach(&tab, Some(parent));
+                let popup = b.mount(&tab, engine, Some(parent));
                 b.activate(&tab);
                 Some(popup.upcast())
             }),

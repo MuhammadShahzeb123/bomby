@@ -1,0 +1,9 @@
+# WebKitGTK starts a bubblewrap sandbox for web and network processes.
+# Ubuntu 24.04 requires this permission on the system-installed executable.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bomby /usr/bin/bomby flags=(unconfined) {
+  userns,
+  include if exists <local/bomby>
+}

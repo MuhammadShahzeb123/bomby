@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+# Only load Bomby's profile on systems where AppArmor is active. WSLg
+# distributions can run without the Ubuntu kernel's AppArmor integration.
+profile=/etc/apparmor.d/bomby
+if [ "$1" = configure ] && [ -f "$profile" ] && aa-enabled --quiet 2>/dev/null; then
+    apparmor_parser -r -T -W "$profile"
+fi

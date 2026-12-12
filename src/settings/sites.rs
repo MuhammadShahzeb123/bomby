@@ -150,7 +150,11 @@ impl Sites {
 }
 
 pub(super) fn render(b: &Rc<Browser>, pane: &gtk::Box) {
-    let Some(manager) = b.profile.engine().context.website_data_manager() else {
+    let Some(engine) = b.profile.engine() else {
+        pane.add(&message(crate::sandbox::HELP));
+        return;
+    };
+    let Some(manager) = engine.context.website_data_manager() else {
         pane.add(&message("Site data unavailable."));
         return;
     };
