@@ -20,6 +20,7 @@ HOME = Path(os.environ["HOME"])
 CHROME = Path(os.environ["XDG_CONFIG_HOME"]) / "google-chrome"
 PROFILES = Path(os.environ["XDG_DATA_HOME"]) / "bomby/profiles"
 HISTORY_ROWS = 10000
+background_requested = threading.Event()
 BOOKMARKS = """<!DOCTYPE NETSCAPE-Bookmark-file-1>
 <DL><p><DT><H3 PERSONAL_TOOLBAR_FOLDER="true">Bookmarks bar</H3>
 <DL><p><DT><H3>Tools</H3>
@@ -102,6 +103,8 @@ class Site(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/bravo":
+            background_requested.set()
         if self.path == "/download":
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
@@ -387,6 +390,7 @@ def preferences(name, **prefs):
 
 def interaction():
     preferences("Session", startup="restore")
+    background_requested.clear()
     command = [sys.argv[1], "--profile", "Session"]
     first, second = server_url + "/screen", server_url + "/bravo"
     subprocess.run([*command, first, second], check=True, timeout=15)
@@ -406,6 +410,7 @@ def interaction():
     element(server_url + "   ·   Press Esc or F11 to exit full screen", "label")
     key("ctrl+l")
     element("Address and search bar")
+    assert not background_requested.is_set(), "A background tab made an early request"
     key("Escape", "ctrl+shift+w")
     page("History")
 
@@ -417,6 +422,7 @@ def interaction():
     page("Ready")
     key("ctrl+2")
     page("Bravo")
+    assert background_requested.is_set()
     key("ctrl+w")
     page("Ready")
     key("ctrl+w")

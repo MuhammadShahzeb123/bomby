@@ -159,20 +159,27 @@ impl Browser {
         b.bind_strip();
         b.preferences(None);
         crate::trace(timing, "controls bound");
-        if let Some(start) = timing {
-            let first = Cell::new(true);
-            b.window.connect_draw(move |_, _| {
-                if first.replace(false) {
-                    crate::trace(Some(start), "first draw");
-                }
-                glib::Propagation::Proceed
-            });
-        }
+        let first = Cell::new(true);
+        b.window.connect_draw(clone!(@weak b => @default-return glib::Propagation::Proceed, move |_, _| {
+            if first.replace(false) {
+                crate::trace(timing, "first draw");
+                glib::idle_add_local_once(clone!(@weak b => move || b.load_initial_sites(timing)));
+            }
+            glib::Propagation::Proceed
+        }));
         if urls.is_empty() {
             b.new_tab(None);
         } else {
             for (index, url) in urls.into_iter().enumerate() {
-                if index == 0 {
+                if data::web_url(&url).is_some() {
+                    // Set the real title, address and loading indicator before
+                    // starting WebKit's processes or loading extensions.
+                    let tab = b.queue_site(&url);
+                    if index == 0 {
+                        tab.loading(true);
+                        b.activate(&tab);
+                    }
+                } else if index == 0 {
                     b.new_tab(Some(&url));
                 } else {
                     b.background(&url);
@@ -185,8 +192,31 @@ impl Browser {
         if b.current().is_none() && b.active().is_some_and(|t| t.is_new()) {
             b.location.address.grab_focus();
         }
-        if b.profile.db.flag("preload", false) {
-            glib::idle_add_local_once(clone!(@weak b =>move||{b.profile.engine();}));
+    }
+
+    fn load_initial_sites(self: &Rc<Self>, timing: Option<Instant>) {
+        let lazy = self.profile.db.flag("lazy_tabs", true);
+        let tabs = self.tabs.borrow().clone();
+        for tab in tabs {
+            let active = self.is_active(&tab);
+            if !active && lazy {
+                tab.loading(false);
+                continue;
+            }
+            if let Some(url) = tab.pending.take() {
+                self.render(&tab, &url);
+                if active {
+                    crate::trace(timing, "first web view ready");
+                    if !self.location.address.has_focus() {
+                        if let Some(web) = tab.web() {
+                            web.grab_focus();
+                        }
+                    }
+                }
+            }
+        }
+        if self.profile.db.flag("preload", false) {
+            self.profile.engine();
         }
     }
 
@@ -367,18 +397,23 @@ impl Browser {
         self.render(&tab, url.unwrap_or("bomby://newtab"));
         self.activate(&tab);
     }
-    fn background(self: &Rc<Self>, url: &str) {
+    fn queue_site(self: &Rc<Self>, url: &str) -> Rc<Tab> {
         let tab = self.add_tab(None);
+        tab.pending.replace(Some(url.to_owned()));
+        tab.set_title(
+            data::web_url(url)
+                .and_then(|u| u.host_str().map(String::from))
+                .as_deref()
+                .unwrap_or("New tab"),
+        );
+        tab.icon("globe");
+        tab
+    }
+    fn background(self: &Rc<Self>, url: &str) {
         if data::web_url(url).is_some() && self.profile.db.flag("lazy_tabs", true) {
-            tab.pending.replace(Some(url.to_owned()));
-            tab.set_title(
-                data::web_url(url)
-                    .and_then(|u| u.host_str().map(String::from))
-                    .as_deref()
-                    .unwrap_or("New tab"),
-            );
-            tab.icon("globe");
+            self.queue_site(url);
         } else {
+            let tab = self.add_tab(None);
             self.render(&tab, url);
         }
     }

@@ -350,9 +350,11 @@ impl Browser {
         for t in self.tabs.borrow().iter() {
             ui::class(&t.tag, "active", t.body == tab.body);
         }
-        let pending = tab.pending.take();
-        if let Some(url) = pending {
-            self.render(tab, &url);
+        if self.window.is_mapped() {
+            let pending = tab.pending.take();
+            if let Some(url) = pending {
+                self.render(tab, &url);
+            }
         }
         self.sync_location(true);
         self.reveal_tab();
