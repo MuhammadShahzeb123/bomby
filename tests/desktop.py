@@ -232,7 +232,7 @@ def page(title, private=False):
 
 def navigate(text):
     key("ctrl+l")
-    x("type", "--delay", 3, text)
+    x("type", "--delay", 9, text)
     key("Return")
 
 
@@ -566,9 +566,11 @@ def failures():
     subprocess.run([sys.argv[1], "--profile", "Errors", server_url + "/alpha"],
                    check=True, timeout=15)
     page("Alpha")
+    # Bind, address and certify the same loopback IP. "localhost" can
+    # resolve to ::1 first, which has no listener in this IPv4-only fixture.
     key_path, cert_path = HOME / "test.key", HOME / "test.crt"
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
-                    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                    "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
                     "-keyout", key_path, "-out", cert_path],
                    check=True, capture_output=True, timeout=20)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -577,8 +579,14 @@ def failures():
         untrusted.socket = tls.wrap_socket(untrusted.socket, server_side=True)
         threading.Thread(target=untrusted.serve_forever, daemon=True).start()
         try:
-            navigate(f"https://localhost:{untrusted.server_port}/bravo")
-            page("Connection blocked")
+            navigate(f"https://127.0.0.1:{untrusted.server_port}/bravo")
+            try:
+                page("Connection blocked")
+            except AssertionError:
+                for node in desktop():
+                    if node.get_role_name() == "label" and node.get_state_set().contains(Atspi.StateType.SHOWING):
+                        print("Certificate check", node.get_name()[:160])
+                raise
             element("This connection isn’t private", "label")
             click("Go back")
             page("Alpha")
