@@ -89,10 +89,19 @@ try:
     focus("New tab — Bomby")
     extension = {
         "name": "Fixture", "matches": ["http://127.0.0.1/*"], "early": False, "css": [],
-        "js": ["if (location.pathname == '/extension') document.title = 'Extension passed';"]
+        "js": ["""if (location.pathname === '/extension') {
+            const style = getComputedStyle(document.documentElement);
+            document.title = style.getPropertyValue('--css-only').trim() === 'ok'
+                ? 'Extension passed' : 'Missing standalone stylesheet';
+        }"""]
+    }
+    stylesheet = {
+        "name": "Reading style", "matches": ["http://127.0.0.1/extension*"],
+        "early": False, "css": [":root { --css-only: ok; }"], "js": []
     }
     with sqlite3.connect(base / "Default" / "browser.sqlite") as db:
-        db.execute("INSERT INTO extensions VALUES (?,?,1)", ("Fixture", json.dumps(extension)))
+        for record in [extension, stylesheet]:
+            db.execute("INSERT INTO extensions VALUES (?,?,1)", (record["name"], json.dumps(record)))
     # Click through the placeholder and submit with the new-tab arrow.
     x("mousemove", "--window", first, 450, 413, "click", 1)
     x("type", "--delay", "4", root+"/normal")

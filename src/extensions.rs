@@ -412,13 +412,18 @@ impl Extension {
             let ext: Self = serde_json::from_str(row.get_ref(1)?.as_str()?)?;
             ensure!(name == ext.name, "Extension identity mismatch.");
             let world = format!("bomby.extension.{}", glib::uuid_string_random());
-            if ext.scripts().all(|s| s.js.is_empty()) {
-                continue;
-            }
-            let (api, channel) = ext.api(profile, manager, Some(&world))?;
-            channels.extend(channel);
+            // A standalone stylesheet needs no script world API or storage
+            // channel. It must still be added to the content manager.
+            let api = if ext.scripts().any(|s| !s.js.is_empty()) {
+                let (api, channel) = ext.api(profile, manager, Some(&world))?;
+                channels.extend(channel);
+                Some(api)
+            } else {
+                None
+            };
             for s in ext.scripts() {
-                s.inject(manager, &world, (!s.js.is_empty()).then_some(api.as_str()));
+                let script_api = api.as_deref().filter(|_| !s.js.is_empty());
+                s.inject(manager, &world, script_api);
             }
         }
         Ok(channels)
