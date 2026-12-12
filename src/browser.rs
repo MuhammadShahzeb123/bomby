@@ -24,6 +24,7 @@ pub struct Browser {
     pub window: ApplicationWindow,
     pub profile: Rc<Profile>,
     tabs: Notebook,
+    bar: gtk::Box,
     address: Entry,
     back: Button,
     forward: Button,
@@ -50,10 +51,8 @@ fn set_icon(button: &Button, name: &str) {
 fn view(page: &gtk::Widget) -> Option<WebView> {
     page.downcast_ref::<gtk::Box>()?
         .children()
-        .first()?
-        .clone()
-        .downcast()
-        .ok()
+        .into_iter()
+        .find_map(|child| child.downcast().ok())
 }
 fn title(web: &WebView) -> String {
     web.title()
@@ -71,7 +70,8 @@ impl Browser {
         timing: Option<Instant>,
     ) {
         let window = ApplicationWindow::new(app);
-        window.set_default_size(1120, 760);
+        window.set_default_size(1240, 820);
+        window.set_icon(Some(&crate::home::logo(48)));
         let layout = gtk::Box::new(Vertical, 0);
         let bar = gtk::Box::new(Horizontal, 4);
         bar.set_widget_name("bar");
@@ -83,7 +83,8 @@ impl Browser {
             "win.reload",
         );
         let address = Entry::new();
-        address.set_placeholder_text(Some("Search or enter an address"));
+        address.set_width_chars(12);
+        address.set_tooltip_text(Some("Search or enter an address  ·  Ctrl+L"));
         address.set_input_purpose(gtk::InputPurpose::Url);
         let star = icon(
             "non-starred-symbolic",
@@ -93,14 +94,14 @@ impl Browser {
         let account = Button::with_label(if profile.private() {
             "Private"
         } else {
-            &profile.name
+            &profile.name[..1]
         });
         account.set_widget_name("profile");
         if profile.private() {
             account.style_context().add_class("private");
         }
         account.set_action_name(Some("win.profiles"));
-        account.set_tooltip_text(Some("Profiles"));
+        account.set_tooltip_text(Some(&format!("Switch profile · {}", profile.name)));
         let menu = gtk::MenuButton::new();
         menu.set_image(Some(&gtk::Image::from_icon_name(
             Some("open-menu-symbolic"),
@@ -110,13 +111,35 @@ impl Browser {
         for b in [&back, &forward, &reload] {
             bar.add(b);
         }
-        bar.pack_start(&address, true, true, 4);
+        bar.pack_start(
+            &crate::home::hinted(&address, "Search or enter an address", 46),
+            true,
+            true,
+            4,
+        );
         bar.add(&star);
+        bar.add(&icon(
+            "document-open-recent-symbolic",
+            "History  ·  Ctrl+H",
+            "win.history",
+        ));
+        bar.add(&icon(
+            "application-x-addon-symbolic",
+            "Extensions",
+            "win.extensions",
+        ));
+        bar.add(&gtk::Separator::new(Vertical));
         bar.add(&account);
         bar.add(&menu);
         let tabs = Notebook::new();
         tabs.set_widget_name("tabs");
         tabs.set_scrollable(true);
+        let brand = Button::new();
+        brand.set_image(Some(&gtk::Image::from_pixbuf(Some(&crate::home::logo(24)))));
+        brand.set_action_name(Some("win.bookmarks"));
+        brand.set_tooltip_text(Some("Bomby  ·  Bookmarks"));
+        tabs.set_action_widget(&brand, gtk::PackType::Start);
+        brand.show_all();
         let plus = icon("list-add-symbolic", "New tab  ·  Ctrl+T", "win.new");
         tabs.set_action_widget(&plus, gtk::PackType::End);
         plus.show();
@@ -124,7 +147,7 @@ impl Browser {
         notice.set_widget_name("notice");
         notice.set_no_show_all(true);
         notice.set_ellipsize(gtk::pango::EllipsizeMode::End);
-        layout.pack_start(&bar, false, false, 0);
+        bar.show_all();
         layout.pack_start(&notice, false, false, 0);
         layout.pack_start(&tabs, true, true, 0);
         window.add(&layout);
@@ -132,6 +155,7 @@ impl Browser {
             window,
             profile,
             tabs,
+            bar,
             address,
             back,
             forward,
@@ -149,7 +173,15 @@ impl Browser {
         b.address
             .connect_activate(clone!(@weak b => move|entry| b.navigate(&entry.text())));
         b.tabs
-            .connect_switch_page(clone!(@weak b => move|_,page,_| b.update(view(page).as_ref())));
+            .connect_switch_page(clone!(@weak b => move|_,page,_| {
+                // A shared toolbar stays directly beneath the draggable notebook tabs.
+                if let Some(old)=b.bar.parent().and_then(|p|p.downcast::<gtk::Box>().ok()){old.remove(&b.bar);}
+                if let Some(dest)=page.downcast_ref::<gtk::Box>(){
+                    dest.pack_start(&b.bar,false,false,0);
+                    dest.reorder_child(&b.bar,0);
+                }
+                b.update(view(page).as_ref());
+            }));
         if let Some(start) = timing {
             let first = Cell::new(true);
             b.window.connect_draw(move |_, _| {
@@ -400,6 +432,11 @@ impl Browser {
     }
     fn progress(&self, web: Option<&WebView>) {
         let loading = web.filter(|w| w.is_loading());
+        if loading.is_some() {
+            self.address.style_context().add_class("loading");
+        } else {
+            self.address.style_context().remove_class("loading");
+        }
         self.address.set_progress_fraction(
             loading
                 .map(|w| w.estimated_load_progress())
@@ -443,6 +480,10 @@ impl Browser {
         close.connect_clicked(
             clone!(@weak self as b,@weak page => move |_|b.close(page.upcast_ref())),
         );
+        tag.add(&gtk::Image::from_icon_name(
+            Some("tab-new-symbolic"),
+            gtk::IconSize::Menu,
+        ));
         tag.add(&label);
         tag.add(&close);
         tag.show_all();
@@ -457,7 +498,7 @@ impl Browser {
         if let Some(url) = url {
             self.navigate(url)
         } else {
-            page.add(&self.home());
+            page.pack_start(&crate::home::build(self), true, true, 0);
             page.show_all();
             self.address.grab_focus();
         }
@@ -481,7 +522,9 @@ impl Browser {
     }
     fn attach(self: &Rc<Self>, page: &gtk::Box, related: Option<&WebView>) -> WebView {
         for child in page.children() {
-            page.remove(&child);
+            if child != self.bar {
+                page.remove(&child);
+            }
         }
         let engine = self.profile.engine();
         let builder = WebView::builder()
@@ -500,7 +543,9 @@ impl Browser {
             .unwrap()
             .downcast::<gtk::Box>()
             .unwrap();
-        let label = tag.children()[0].clone().downcast::<Label>().unwrap();
+        let glyph = tag.children()[0].clone().downcast::<gtk::Image>().unwrap();
+        glyph.set_from_icon_name(Some("web-browser-symbolic"), gtk::IconSize::Menu);
+        let label = tag.children()[1].clone().downcast::<Label>().unwrap();
         web.connect_title_notify(clone!(@weak self as b,@weak label => move|w|{
             label.set_text(&title(w));
             if !b.profile.private() && b.profile.db.flag("history",true) && !w.is_loading(){
@@ -546,65 +591,5 @@ impl Browser {
         web.connect_close(clone!(@weak self as b,@weak page =>move|_|b.close(page.upcast_ref())));
         web.show();
         web
-    }
-    fn home(self: &Rc<Self>) -> gtk::Box {
-        let home = gtk::Box::new(Vertical, 18);
-        home.set_vexpand(true);
-        home.set_widget_name("home");
-        let center = gtk::Box::new(Vertical, 22);
-        center.set_halign(gtk::Align::Center);
-        center.set_valign(gtk::Align::Center);
-        center.set_margin_bottom(60);
-        let logo = gtk::Box::new(Horizontal, 12);
-        logo.set_halign(gtk::Align::Center);
-        let mark = gtk::Image::from_pixbuf(
-            gtk::gdk_pixbuf::Pixbuf::from_read(std::io::Cursor::new(include_bytes!(
-                "../assets/bomby.svg"
-            )))
-            .ok()
-            .as_ref(),
-        );
-        logo.add(&mark);
-        let brand = Label::new(Some("Bomby"));
-        brand.set_widget_name("wordmark");
-        logo.add(&brand);
-        center.add(&logo);
-        let search = Entry::new();
-        search.set_width_chars(46);
-        search.set_placeholder_text(Some("Search the web or enter an address"));
-        search.set_icon_from_icon_name(gtk::EntryIconPosition::Primary, Some("edit-find-symbolic"));
-        search.connect_activate(clone!(@weak self as b => move|e| b.navigate(&e.text())));
-        center.add(&search);
-        if self.profile.private() {
-            home.style_context().add_class("private");
-            let caption = Label::new(Some(
-                "Private window  ·  History is off. Downloads stay on this device.",
-            ));
-            caption.set_widget_name("caption");
-            center.add(&caption);
-        } else {
-            let shortcuts = gtk::Box::new(Horizontal, 8);
-            shortcuts.set_halign(gtk::Align::Center);
-            for (name, symbol, action) in [
-                ("Bookmarks", "user-bookmarks-symbolic", "bookmarks"),
-                ("History", "document-open-recent-symbolic", "history"),
-                ("Import", "document-save-symbolic", "import"),
-                ("Settings", "preferences-system-symbolic", "settings"),
-            ] {
-                let b = Button::new();
-                let content = gtk::Box::new(Vertical, 7);
-                content.add(&gtk::Image::from_icon_name(
-                    Some(symbol),
-                    gtk::IconSize::LargeToolbar,
-                ));
-                content.add(&Label::new(Some(name)));
-                b.add(&content);
-                b.set_action_name(Some(&format!("win.{action}")));
-                shortcuts.add(&b);
-            }
-            center.add(&shortcuts);
-        }
-        home.pack_start(&center, true, true, 0);
-        home
     }
 }

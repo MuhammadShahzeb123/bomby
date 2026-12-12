@@ -3,6 +3,8 @@ mod data;
 mod dialogs;
 mod downloads;
 mod extensions;
+mod glass;
+mod home;
 mod profile;
 mod vault;
 
@@ -15,12 +17,21 @@ fn main() -> glib::ExitCode {
         println!("bomby [--profile NAME] [--private] [--timing] [URL ...]");
         return glib::ExitCode::SUCCESS;
     }
+    if std::env::args()
+        .skip(1)
+        .all(|s| matches!(s.as_str(), "--timing" | "--private"))
+    {
+        glass::prepare();
+    }
     let app = gtk::Application::new(
         Some("io.github.bomby.Browser"),
         gio::ApplicationFlags::HANDLES_COMMAND_LINE,
     );
     app.connect_startup(|_| {
         glib::set_application_name("Bomby");
+        if let Some(settings) = gtk::Settings::default() {
+            settings.set_gtk_application_prefer_dark_theme(true);
+        }
         let css = gtk::CssProvider::new();
         css.load_from_data(include_bytes!("style.css"))
             .expect("Browser stylesheet");

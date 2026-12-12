@@ -18,7 +18,7 @@ Priority: optional
 Architecture: $arch
 Maintainer: Bomby contributors <108876799+MuhammadShahzeb123@users.noreply.github.com>
 Homepage: https://github.com/MuhammadShahzeb123/bomby
-Depends: libc6 (>= 2.39), libgtk-3-0t64, libwebkit2gtk-4.1-0 (>= 2.40), libsecret-tools, xdg-utils
+Depends: libc6 (>= 2.39), libgtk-3-0t64, libwebkit2gtk-4.1-0 (>= 2.40), libsecret-tools, xdg-utils, librsvg2-common, fonts-ubuntu, adwaita-icon-theme
 Recommends: gnome-keyring
 Description: Experimental Rust browser for Linux using WebKitGTK
  Includes local profiles, private windows and imports from Chrome exports.

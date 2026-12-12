@@ -21,10 +21,29 @@ pub fn dialog(b: &Browser, title: &str, buttons: &[(&str, gtk::ResponseType)]) -
         gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
         buttons,
     );
-    d.content_area().set_margin(18);
+    if let Some(button) = d
+        .widget_for_response(Accept)
+        .or_else(|| d.widget_for_response(Close))
+    {
+        button.style_context().add_class("suggested-action");
+    }
+    d.content_area().set_margin(20);
     d.content_area().set_spacing(10);
     d.set_default_size(420, -1);
     d
+}
+pub fn toggle(area: &gtk::Box, text: &str, value: bool) -> gtk::Switch {
+    let row = gtk::Box::new(Horizontal, 24);
+    let label = Label::new(Some(text));
+    label.set_xalign(0.);
+    let switch = gtk::Switch::new();
+    switch.set_active(value);
+    switch.set_valign(gtk::Align::Center);
+    switch.set_tooltip_text(Some(text));
+    row.pack_start(&label, true, true, 0);
+    row.pack_end(&switch, false, false, 0);
+    area.add(&row);
+    switch
 }
 fn heading(area: &gtk::Box, text: &str) {
     let label = Label::new(Some(text));
@@ -167,7 +186,11 @@ pub fn library(b: &Rc<Browser>, list: List) {
     let render = clone!(@weak b,@weak rows,@weak d =>move|query:&str|{
         for row in rows.children(){rows.remove(&row)}
         let items=match b.profile.db.pages(list,query,200){Ok(items)=>items,Err(e)=>return b.notify(&e.to_string())};
-        if items.is_empty(){rows.add(&Label::new(Some("No matching pages")));}
+        if items.is_empty(){
+            let empty=Label::new(Some(if !query.is_empty(){"No matching pages"}else if list==List::History{"Your browsing history is empty."}else{"Press Ctrl+D on a page to add a bookmark."}));
+            empty.set_margin_top(32);
+            rows.add(&empty);
+        }
         for (url,title) in items{
             let row=gtk::Box::new(Horizontal,4);
             let open=Button::new();
@@ -195,11 +218,24 @@ pub fn library(b: &Rc<Browser>, list: List) {
     d.close();
 }
 pub fn settings(b: &Rc<Browser>) {
-    let d = dialog(b, "Settings", &[("Done", Close)]);
-    let area = d.content_area();
-    area.set_widget_name("preferences");
+    let d = dialog(b, "Settings", &[]);
+    d.set_default_size(488, -1);
+    let stack = gtk::Stack::new();
+    let nav = gtk::StackSwitcher::new();
+    nav.set_stack(Some(&stack));
+    nav.set_halign(gtk::Align::Center);
+    stack.set_transition_type(gtk::StackTransitionType::Crossfade);
+    stack.set_transition_duration(140);
+    let area = gtk::Box::new(Vertical, 12);
+    let sites = gtk::Box::new(Vertical, 12);
+    for (pane, title) in [(&area, "General"), (&sites, "Privacy and websites")] {
+        pane.set_widget_name("preferences");
+        stack.add_titled(pane, title, title);
+    }
+    d.content_area().add(&nav);
+    d.content_area().pack_start(&stack, true, true, 6);
     let db = &b.profile.db;
-    heading(&area, "Search engine");
+    heading(&area, "Search and typing");
     let combo = gtk::ComboBoxText::new();
     for (name, _) in data::ENGINES {
         combo.append(Some(name), name)
@@ -209,45 +245,47 @@ pub fn settings(b: &Rc<Browser>) {
         if let Err(e)=b.profile.db.set("search",&id){b.notify(&e.to_string())}
     }));
     area.add(&combo);
+    let mut group = &area;
     for (key, name, default) in [
+        ("spell", "Check spelling", true),
         ("", "Performance", false),
-        (
-            "compact",
-            "Reduce memory use by limiting page caching",
-            true,
-        ),
-        ("preload", "Initialize the web context at startup", false),
+        ("compact", "Limit page caching to save memory", true),
+        ("preload", "Preload the web engine at startup", false),
         ("gpu", "Use hardware acceleration when available", true),
         ("smooth", "Smooth scrolling", true),
-        ("", "Privacy and websites", false),
+        ("", "Privacy", false),
         ("history", "Save browsing history", true),
         ("third", "Block third-party cookies", true),
-        ("itp", "Intelligent tracking prevention", true),
-        ("gesture", "Require a gesture for media playback", true),
+        ("itp", "Limit cross-site tracking", true),
+        ("", "Website features", false),
+        ("gesture", "Require a click to play media", true),
         ("js", "Enable JavaScript", true),
         ("webgl", "Enable WebGL", true),
         ("images", "Load images", true),
-        ("spell", "Check spelling", true),
     ] {
         if key.is_empty() {
-            heading(&area, name);
+            if name == "Privacy" {
+                group = &sites;
+            }
+            heading(group, name);
             continue;
         }
         if b.profile.private() && matches!(key, "history" | "preload") {
             continue;
         }
-        let check = gtk::CheckButton::with_label(name);
-        check.set_active(db.flag(key, default));
-        check.connect_toggled(clone!(@weak b =>move|check|{
+        let check = toggle(group, name, db.flag(key, default));
+        check.connect_active_notify(clone!(@weak b =>move|check|{
             if let Err(e)=b.profile.db.set(key,if check.is_active(){"1"}else{"0"}){return b.notify(&e.to_string())}
             b.profile.refresh();
         }));
-        area.add(&check);
     }
     d.add_button("Clear site data", Apply);
     if !b.profile.private() {
         d.add_button("Make default", Accept);
     }
+    d.add_button("Done", Close)
+        .style_context()
+        .add_class("suggested-action");
     d.show_all();
     let response = d.run();
     d.close();

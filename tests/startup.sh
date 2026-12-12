@@ -5,7 +5,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HOME=$tmp XDG_DATA_HOME=$tmp/data XDG_RUNTIME_DIR=$tmp/run XDG_CONFIG_HOME=$tmp/config XDG_CACHE_HOME=$tmp/cache
 mkdir -m 700 "$tmp/run"
-xvfb-run -a dbus-run-session -- bash -eu -c '
+xvfb-run -a -s '-screen 0 1280x900x24 -noreset' dbus-run-session -- bash -eu -c '
 for i in 1 2 3 4 5; do
     "$0" --timing 2>"$HOME/draw-$i" &
     pid=$!

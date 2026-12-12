@@ -75,6 +75,17 @@ root = f"http://127.0.0.1:{server.server_port}"
 base = Path(os.environ["XDG_DATA_HOME"])/"bomby/profiles"
 app = subprocess.Popen([sys.argv[1],"--timing"])
 try:
+    first = focus("New tab — Bomby")
+    x("windowsize", "--sync", first, "1240", "820")
+    time.sleep(0.5)
+    keys("ctrl+comma")
+    focus("Settings")
+    keys("Escape")
+    focus("New tab — Bomby")
+    # Exercise the native customization button and dialog independently of WebKit.
+    x("mousemove", "--window", first, 1196, 780, "click", 1)
+    focus("New tab appearance")
+    keys("Escape")
     focus("New tab — Bomby")
     extension = {
         "name": "Fixture", "matches": ["http://127.0.0.1/*"], "early": False, "css": [],
@@ -82,7 +93,10 @@ try:
     }
     with sqlite3.connect(base / "Default" / "browser.sqlite") as db:
         db.execute("INSERT INTO extensions VALUES (?,?,1)", ("Fixture", json.dumps(extension)))
-    visit("/normal")
+    # Click through the placeholder and submit with the glass arrow.
+    x("mousemove", "--window", first, 230, 482, "click", 1)
+    x("type", "--delay", "4", root+"/normal")
+    x("mousemove", "--window", first, 652, 482, "click", 1)
     focus("empty/normal — Bomby")
     keys("ctrl+d","ctrl+t")
     focus("New tab — Bomby")

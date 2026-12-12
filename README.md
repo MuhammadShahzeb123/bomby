@@ -4,14 +4,35 @@ Bomby is an experimental Linux desktop browser. Rust handles the tabs, address b
 
 ![Bomby new tab](assets/new-tab.png)
 
-## Try it on Ubuntu 24.04
+## Download 0.2.0
 
-Use a normal desktop account. This is an early prototype without a security audit. Keep your system WebKitGTK packages updated and use a test profile while evaluating it.
+| Platform | Package | Requirements |
+| --- | --- | --- |
+| Linux | [Ubuntu installer](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.2.0/bomby_0.2.0_amd64.deb) | Ubuntu 24.04 amd64 with a graphical desktop |
+| Windows | [WSLg setup wizard](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.2.0/Bomby-0.2.0-Windows-WSLg-x64.exe) | Windows 11 x64, WSL 2, WSLg and a configured Ubuntu-24.04 distribution |
+
+Both packages are unsigned previews. Compare downloads against the [SHA-256 checksums](https://github.com/MuhammadShahzeb123/bomby/releases/download/v0.2.0/SHA256SUMS). Bomby has not had a security audit. Keep WebKitGTK updated and evaluate the browser with a test profile.
+
+### Linux
+
+In the download directory, run `sudo apt install ./bomby_0.2.0_amd64.deb`. Launch Bomby from your app menu as a regular desktop user. To uninstall, run `sudo apt remove bomby`. Your local profile remains available.
+
+### Windows with WSLg
+
+The installer runs the Linux app through [Microsoft's WSLg desktop integration](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps). This release has no native Windows browser engine. The installer payload was verified on Linux. Installation on Windows still needs testing.
+
+1. If needed, use an administrator terminal to run `wsl --install -d Ubuntu-24.04`. Restart if prompted, then launch Ubuntu-24.04 and finish creating your Linux user. See [Microsoft's WSL setup guide](https://learn.microsoft.com/en-us/windows/wsl/install).
+2. Open the downloaded setup wizard. It checks for WSLg and the Ubuntu-24.04 distribution, verifies the embedded package checksum and runs APT as root inside that distribution. Installation requires internet access for dependencies.
+3. Launch Bomby from the Start menu or run `wsl -d Ubuntu-24.04 --exec /usr/bin/bomby` in Windows Terminal.
+
+Downloads, profile data and the optional keyring live in Ubuntu. A working Linux Secret Service is required for password and contact storage. Desktop defaults only affect the Linux environment. To uninstall, run `sudo apt remove bomby` inside Ubuntu-24.04.
+
+## Build from source on Ubuntu 24.04
 
 With Rust 1.91.1 or later and Cargo installed, run the following from the repository root.
 
 ```sh
-sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-tools xdg-utils
+sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsecret-tools xdg-utils fonts-ubuntu adwaita-icon-theme librsvg2-common
 cargo build --release --locked
 target/release/bomby
 target/release/bomby --profile Work https://example.org/
@@ -22,15 +43,17 @@ To build and install a desktop entry, icon and binary on Ubuntu 24.04 amd64, run
 
 ```sh
 packaging/deb.sh
-sudo apt install ./target/bomby_0.1.0_amd64.deb
+sudo apt install ./target/bomby_0.2.0_amd64.deb
 ```
 
 **Settings → Make default** asks the desktop to register Bomby for HTTP and HTTPS. Installation alone leaves your default browser unchanged.
 
 ## Browsing
 
+The new tab pairs [Moonrise](assets/moonrise.md) with a native glass search field. Use the sliders in the lower right to dim the wallpaper, change the clock format or hide shortcuts. The Rust renderer samples the local wallpaper and caches the refraction effect per control. It takes visual inspiration from [Liquid Glass UI](https://liquidglass.onemorethink.dev/). No remote scripts or artwork load when you open a new tab.
+
 - Type a URL or query in either search box. Bare domains use HTTPS. Localhost and loopback addresses can use HTTP. Choose Google, DuckDuckGo, Bing or Brave in Settings.
-- Click the profile name to open or create a separate profile. Regular windows for one profile share website storage. Each new private session uses an ephemeral WebKit context and an in-memory database. It discards bookmarks when the session closes and skips history. Files you download remain on disk.
+- Click the profile initial to open or create a separate profile. Regular windows for one profile share website storage. Each new private session uses an ephemeral WebKit context and an in-memory database. It discards bookmarks when the session closes and skips history. Files you download remain on disk.
 - Reorder tabs by dragging them. The menu includes print, find, developer tools, zoom, mute, a Google Accounts shortcut and site data controls. Downloads prompt for a destination.
 - Settings include WebGL, hardware acceleration, smooth scrolling, tracking prevention, third-party cookies, media playback, JavaScript, images, spell checking and history. Compact mode limits page caching. Optional startup preloading initializes the WebKit context without requesting a website.
 
@@ -80,6 +103,16 @@ tests/keyring.sh
 tests/smoke.sh
 tests/startup.sh
 ```
+
+To produce both installers and verify the embedded payload on Ubuntu amd64, run the following after building from source.
+
+```sh
+sudo apt install nsis icoutils librsvg2-bin 7zip desktop-file-utils
+packaging/release.sh
+tests/packages.sh
+```
+
+The package check extracts both installers, compares their contents, validates the desktop file and runs the Linux binary under Xvfb. It does not execute Windows code.
 
 The keyring test uses a disposable D-Bus session and a synthetic login. The GUI smoke test uses Xvfb, temporary profiles and a loopback web server. It exercises navigation, JavaScript, bookmarks, tabs, profile separation, ephemeral storage, form logic and content script injection.
 

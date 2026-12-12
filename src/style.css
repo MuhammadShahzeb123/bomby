@@ -1,24 +1,105 @@
-#bar { background: #f9fbfc; padding: 6px 9px; border-bottom: 1px solid #dfe5e9; }
-#bar button, #tabs header button { background: transparent; box-shadow: none; border: 0; color: #32465a; min-height: 28px; min-width: 28px; padding: 2px; border-radius: 9px; }
-#bar button:hover, #tabs header button:hover { background: #dce8ed; }
-#bar button:disabled { color: #aebac3; }
-#bar #profile { background: #d9eee9; padding: 2px 12px; color: #155e54; font-weight: bold; border-radius: 17px; }
-#bar #profile.private { background: #ece5fc; color: #6740a2; }
-#bar entry, #home entry { background: #edf2f5; color: #193443; border: 1px solid transparent; border-radius: 22px; box-shadow: none; min-height: 32px; padding: 0 14px; }
-#bar entry:focus, #home entry:focus { border-color: #1d9186; background: white; }
-#bar entry image, #home entry image { color: #48717a; margin-right: 7px; }
-#tabs { border: none; }
-#tabs header { background: #e9eff3; padding: 3px 6px 0; border: 0; }
-#tabs header tab { background: transparent; border-radius: 10px 10px 0 0; padding: 1px 5px 1px 14px; color: #4c6275; box-shadow: none; margin: 0 1px; }
-#tabs header tab:checked { background: white; color: #123a40; }
-#tabs header button { min-width: 20px; min-height: 20px; }
-#home { background: linear-gradient(165deg, #f8fafc 10%, #edf6f6 75%, #e8f1f5); color: #173c43; }
-#home.private { background: linear-gradient(160deg, #f8f6fc 5%, #ece8f7); color: #49386c; }
-#home #wordmark { font-size: 46px; font-weight: 800; letter-spacing: -2px; }
-#home #caption { color: #5a7081; font-size: 14px; }
-#home entry { background: white; min-height: 52px; border-radius: 27px; padding: 0 20px; font-size: 16px; box-shadow: 0 4px 14px rgba(27,71,79,.09); border-color: #dce7ea; }
-#home button { background: transparent; box-shadow: none; border-color: transparent; border-radius: 12px; color: #345464; padding: 12px; }
-#home button:hover { background: rgba(255,255,255,.85); border-color: #dae8e9; }
-#home button image { color: #148073; }
-#notice { background: #fff3da; color: #553b1e; padding: 6px; }
-#preferences label.heading { font-weight: bold; color: #168276; margin-top: 8px; }
+@define-color bomby_focus #ffcfb4;
+@define-color bomby_peach #ffba9e;
+@define-color bomby_rule #41475a;
+@define-color bomby_muted #b7becc;
+@define-color bomby_paper #f1f3fc;
+@define-color bomby_panel #1e2230;
+@define-color bomby_surface #252937;
+@define-color bomby_ink #10131d;
+#bar, #tabs header, #home, #preferences, dialog {
+  font-family: "Ubuntu Sans", "Cantarell", sans-serif;
+  font-size: 14px;
+}
+#tabs { border: none; background-color: @bomby_ink; }
+#tabs header { background: @bomby_ink; padding: 5px 10px 0; border: 0; box-shadow: none; }
+#tabs header tab {
+  background: transparent; padding: 5px 9px 5px 14px; margin: 0 2px;
+  color: @bomby_muted; border-radius: 11px 11px 0 0; border: none; box-shadow: none;
+  transition: background-color 140ms ease;
+}
+#tabs header tab:hover { background-color: #1c202e; }
+#tabs header tab:checked { background-color: @bomby_surface; color: @bomby_paper; }
+#tabs header tab label { font-size: 13px; font-weight: 500; }
+#tabs header tab image { color: @bomby_muted; }
+#tabs header tab:checked > box > image { color: @bomby_peach; }
+#bar { background: @bomby_surface; padding: 7px 12px 9px; border-bottom: 1px solid @bomby_rule; }
+#bar button, #tabs header button, #home button {
+  background: transparent; box-shadow: none; border: 0; color: #e0e5f1;
+  min-height: 31px; min-width: 31px; padding: 1px; border-radius: 9px;
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+#tabs header button { margin: 0 4px 4px; }
+#tabs header tab button { min-width: 23px; min-height: 23px; margin: 0; }
+#tabs header tab button image { color: @bomby_muted; }
+#bar button:hover, #tabs header button:hover { background-color: rgba(235,240,255,.11); }
+#bar button:active, #tabs header button:active { background-color: rgba(235,240,255,.19); }
+#bar button:disabled { color: #757c92; }
+#bar button:focus, #tabs header button:focus, #home button:focus { outline: 1px solid @bomby_focus; outline-offset: -2px; }
+#bar separator { background: @bomby_rule; margin: 7px 8px; }
+#bar #profile {
+  color: #33212c; min-height: 27px; min-width: 27px; margin: 3px 4px;
+  background: linear-gradient(150deg,#ffdfb5,#fb9a87); font-weight: bold; border-radius: 16px;
+}
+#bar #profile:hover { box-shadow: 0 0 0 3px rgba(255,195,160,.24); }
+#bar #profile.private { background: #4a455f; color: #f2eaff; padding: 0 12px; }
+#bar entry {
+  background: @bomby_panel; color: @bomby_paper; caret-color: @bomby_peach; border: 1px solid @bomby_rule;
+  border-radius: 18px; box-shadow: none; min-height: 33px; margin: 0 5px; padding: 0 15px;
+}
+#bar entry:focus { border-color: #666d80; background: @bomby_panel; }
+#bar entry image { color: @bomby_muted; margin-right: 7px; }
+#bar entry progress { background: transparent; border: 0; box-shadow: none; }
+#bar entry.loading progress { border-bottom: 2px solid @bomby_peach; }
+#bar .hint { color: @bomby_muted; }
+#home .hint { color: @bomby_paper; font-size: 17px; }
+#home { background: transparent; color: @bomby_paper; }
+#home.dim { background-color: rgba(6,10,26,.42); }
+#home #time {
+  font-size: 109px; letter-spacing: -5px; font-weight: 300;
+  color: @bomby_paper; text-shadow: 0 3px 16px rgba(2,8,22,.15);
+}
+#home #date { margin: -7px 0 34px 5px; color: #e2e5f0; font-size: 19px; font-weight: 400; }
+#home #lens-search {
+  border-radius: 36px;
+  box-shadow: 0 9px 26px rgba(2,5,14,.22), inset 0 1px rgba(255,255,255,.19);
+}
+#home #lens-search entry {
+  color: white; font-size: 17px; background: transparent; border: none;
+  box-shadow: none; padding: 0; min-height: 56px; caret-color: @bomby_peach;
+}
+
+#home #lens-search.focused { box-shadow: inset 0 0 0 1px @bomby_focus; }
+#home #go { min-height: 38px; min-width: 38px; border-radius: 28px; margin: 8px 9px 8px 0;
+  background: rgba(250,250,255,.17); box-shadow: inset 0 1px rgba(255,255,255,.36); }
+#home #go:hover { background: rgba(251,170,135,.62); }
+#home #quick { margin: 30px 0 0; }
+#home .lens { min-width: 48px; min-height: 48px; border-radius: 50%; box-shadow: 0 5px 12px rgba(1,8,23,.18); }
+#home .lens:hover { background-color: rgba(255,242,235,.16); box-shadow: 0 5px 16px rgba(1,8,23,.32); }
+#home .lens:active { background-color: rgba(255,214,177,.26); }
+#home #quick label { color: @bomby_paper; font-size: 13px; font-weight: 500; text-shadow: 0 1px 5px rgba(3,10,25,.75); }
+#home #caption { color: #d6def3; margin-top: 24px; }
+#home #scene-footer { margin: 0 23px 20px; color: #c9cddc; font-size: 13px; }
+#home #scene-footer button { min-width: 38px; min-height: 38px; }
+#home .small #time { font-size: 76px; }
+#home .small #date { font-size: 16px; margin-bottom: 20px; }
+#home .small #quick { margin-top: 18px; }
+#notice { background: #3a3541; color: #ffdbc8; padding: 7px; }
+dialog, window.dialog, popover.background, menu { background-color: @bomby_panel; color: @bomby_paper; }
+dialog entry, dialog button, dialog combobox button {
+  background: @bomby_surface; color: @bomby_paper; border: 1px solid @bomby_rule; box-shadow: none;
+  border-radius: 9px; padding: 6px 12px; text-shadow: none;
+}
+dialog button:hover, menuitem:hover, modelbutton:hover { background-color: #3b4258; }
+dialog button:active { background-color: #484f64; }
+dialog entry:focus { border-color: @bomby_peach; }
+dialog button.suggested-action, window.dialog button.suggested-action { background: @bomby_peach; color: #282031; font-weight: bold; }
+#preferences label.heading { font-weight: 600; color: @bomby_peach; margin-top: 5px; font-size: 16px; }
+#preferences switch { min-height: 22px; background: #424a60; border: 0; border-radius: 14px; }
+#preferences switch:checked { background: #e89a7b; }
+#preferences switch slider { min-width: 20px; min-height: 20px; background: @bomby_paper; border-radius: 12px; border: 0; margin: 2px; }
+dialog stackswitcher { background: @bomby_ink; padding: 4px; border-radius: 12px; }
+dialog stackswitcher button { background: transparent; padding: 5px 16px; border: 0; color: @bomby_muted; }
+dialog stackswitcher button:hover { color: @bomby_paper; }
+dialog stackswitcher button:checked { background: @bomby_rule; color: @bomby_paper; }
+dialog button.suggested-action:hover { background: @bomby_focus; }
+#home button.lens:focus { outline: none; box-shadow: inset 0 0 0 1px @bomby_focus; }
