@@ -32,8 +32,21 @@ xdotool get_desktop >/dev/null
 GDK_PIXBUF_MODULE_FILE=/dev/null "$0" --timing bomby://newtab bomby://newtab bomby://newtab 2>"$HOME/log" &
 pid=$!
 trap "kill $pid $wm 2>/dev/null || true" EXIT
-win=$(timeout 20 xdotool search --sync --onlyvisible --all --pid "$pid" --name Bomby | head -1)
-xdotool windowactivate --sync "$win"
+# Xfwm may destroy a temporary startup window during xdotool enumeration.
+# Only select a visible application window with the expected title.
+wait_for_title() {
+    for _ in {1..200}; do
+        if ! kill -0 "$pid" 2>/dev/null; then break; fi
+        win=$(xdotool search --onlyvisible --all --pid "$pid" --name "^$1 — Bomby$" 2>/dev/null | head -1)
+        if [[ -n "$win" ]] && timeout 2 xdotool windowactivate --sync "$win" 2>/dev/null; then
+            return
+        fi
+        sleep .1
+    done
+    cat "$HOME/log"
+    return 1
+}
+wait_for_title "New tab"
 wait_for_glass() {
     for _ in {1..220}; do
         if [[ $(grep -c "^Bomby glass renderer: css" "$HOME/log") -ge $1 ]]; then
@@ -53,10 +66,10 @@ xdotool mousemove --window "$win" 249 492 click 1
 sleep .3
 xdotool type --delay 35 "bomby://settings/import"
 xdotool key Return
-timeout 15 xdotool search --sync --onlyvisible --all --pid "$pid" --name "^Settings — Bomby$" >/dev/null
+wait_for_title Settings
 xdotool key ctrl+1
 sleep .5
-timeout 15 xdotool search --sync --onlyvisible --all --pid "$pid" --name "^New tab — Bomby$" >/dev/null
+wait_for_title "New tab"
 xdotool key ctrl+shift+w
 wait "$pid"
 grep "^Bomby glass renderer" "$HOME/log"
