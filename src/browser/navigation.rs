@@ -87,8 +87,35 @@ impl Trail {
             return;
         }
         self.forward.borrow_mut().clear();
-        if !tab.local.borrow().is_empty() || data::internal(target).is_some() {
+        if !tab.local.borrow().is_empty() || tab.failed.get() || data::internal(target).is_some() {
             self.remember(tab, false, true);
+        }
+    }
+
+    pub fn before_failure(&self, web: &WebView, failed: &str) {
+        let Some(list) = web.back_forward_list() else {
+            return;
+        };
+        // Provisional loads usually leave the previous page current. A failed
+        // reload or a crashed renderer can leave the failed address current.
+        for n in (0..MAX_VISITS as i32).rev() {
+            let Some(page) = list.nth_item(-n) else {
+                continue;
+            };
+            let Some(url) = page.uri().filter(|s| data::web_url(s).is_some()) else {
+                continue;
+            };
+            if n == 0 && url == failed {
+                continue;
+            }
+            self.keep(
+                false,
+                Visit {
+                    title: page.title().unwrap_or_else(|| url.clone()).into(),
+                    url: url.into(),
+                    state: None,
+                },
+            );
         }
     }
 

@@ -178,6 +178,10 @@ impl Browser {
                 let Some(web) = self.current() else {
                     if matches!(name, "reload" | "force" | "reload-button") {
                         if let Some(tab) = self.active() {
+                            if tab.failed.get() && tab.retry.borrow().is_some() {
+                                self.navigate(&tab.url());
+                                return;
+                            }
                             let route = tab.local.borrow().clone();
                             if !route.is_empty() {
                                 self.render_local(&tab, &route);

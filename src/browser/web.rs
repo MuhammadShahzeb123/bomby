@@ -1,4 +1,4 @@
-use super::*;
+use super::{failure::Problem, *};
 use webkit2gtk::{
     LoadEvent, NavigationPolicyDecision, NavigationPolicyDecisionExt, NavigationType, NetworkError,
     PolicyDecisionExt, PolicyError, ResponsePolicyDecision, ResponsePolicyDecisionExt,
@@ -148,20 +148,21 @@ impl Browser {
             }
             if b.is_active(&tab){b.refresh();}
         }));
-        web.connect_load_failed(clone!(@weak self as b,@weak tab=> @default-return false,move|w,_,_,error|{
-            if tab.web().as_ref()!=Some(w){return false;}
-            if !error.matches(NetworkError::Cancelled) && !error.matches(PolicyError::FrameLoadInterruptedByPolicyChange){
-                tab.failed.set(true);
-                if b.is_active(&tab){b.notify("This page could not load. Check the address and connection, then press Ctrl+R.");}
+        web.connect_load_failed_with_tls_errors(
+            clone!(@weak self as b, @weak tab => @default-return false, move |w, uri, _, _| {
+                b.fail(&tab, w, uri, Problem::Certificate);
+                true
+            }),
+        );
+        web.connect_load_failed(clone!(@weak self as b, @weak tab => @default-return false, move |w, _, uri, error| {
+            if error.matches(NetworkError::Cancelled) || error.matches(PolicyError::FrameLoadInterruptedByPolicyChange) {
+                return false;
             }
-            false
+            b.fail(&tab, w, uri, Problem::Network(crate::files::clean(error.message(), 200)));
+            true
         }));
-        web.connect_web_process_terminated(clone!(@weak self as b,@weak tab=>move|w,_|{
-            if tab.web().as_ref()!=Some(w){return;}
-            tab.failed.set(true);
-            tab.loading(false);
-            tab.set_title("Page stopped");
-            if b.is_active(&tab){b.refresh();b.notify("The web process stopped. Press Ctrl+R to load the page again.");}
+        web.connect_web_process_terminated(clone!(@weak self as b, @weak tab => move |w, _| {
+            b.fail(&tab, w, &tab.url(), Problem::WebProcess);
         }));
         web.connect_decide_policy(clone!(@weak self as b=> @default-return false,move|_,decision,_|{
             if let Some(response)=decision.downcast_ref::<ResponsePolicyDecision>(){

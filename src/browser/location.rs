@@ -362,7 +362,8 @@ impl Browser {
         loc.forward.set_sensitive(
             tab.trail.available(true) || web.as_ref().is_some_and(WebViewExt::can_go_forward),
         );
-        loc.star.set_visible(online);
+        loc.site.set_sensitive(!tab.failed.get());
+        loc.star.set_visible(online && !tab.failed.get());
         if online {
             let saved = self.profile.db.contains(List::Bookmarks, &url);
             ui::set_symbol(&loc.star, if saved { "saved" } else { "star" }, 18);
@@ -373,7 +374,7 @@ impl Browser {
                 "Bookmark this page  ·  Ctrl+D"
             }));
         }
-        let challenge = data::google_challenge(&url);
+        let challenge = !tab.failed.get() && data::google_challenge(&url);
         if !challenge {
             tab.challenge_dismissed.set(false);
         }

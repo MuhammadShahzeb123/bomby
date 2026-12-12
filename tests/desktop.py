@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import ssl
 import subprocess
 import sys
 import threading
@@ -454,6 +455,48 @@ def sites():
     print("Clearing a selected site preserved the other site's cookie and storage.")
 
 
+def failures():
+    subprocess.run([sys.argv[1], "--profile", "Errors", server_url + "/alpha"],
+                   check=True, timeout=15)
+    page("Alpha")
+    key_path, cert_path = HOME / "test.key", HOME / "test.crt"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                    "-keyout", key_path, "-out", cert_path],
+                   check=True, capture_output=True, timeout=20)
+    tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.load_cert_chain(cert_path, key_path)
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site) as untrusted:
+        untrusted.socket = tls.wrap_socket(untrusted.socket, server_side=True)
+        threading.Thread(target=untrusted.serve_forever, daemon=True).start()
+        try:
+            navigate(f"https://localhost:{untrusted.server_port}/bravo")
+            page("Connection blocked")
+            element("This connection isn’t private", "label")
+            click("Go back")
+            page("Alpha")
+        finally:
+            untrusted.shutdown()
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site, bind_and_activate=False) as paused:
+        paused.server_bind()
+        navigate(f"http://127.0.0.1:{paused.server_port}/bravo")
+        page("Site unreachable")
+        assert query("Errors", "SELECT url FROM pages WHERE list='History'") == [
+            (server_url + "/alpha",)]
+        paused.server_activate()
+        threading.Thread(target=paused.serve_forever, daemon=True).start()
+        try:
+            click("Try again")
+            page("Bravo")
+            key("alt+Left")
+            page("Alpha")
+        finally:
+            paused.shutdown()
+    key("ctrl+shift+w")
+    page("History")
+    print("Blocked an untrusted certificate and retried an offline page without logging failures.")
+
+
 if __name__ == "__main__":
     seed()
     before = checksums()
@@ -467,6 +510,7 @@ if __name__ == "__main__":
         archive()
         interaction()
         sites()
+        failures()
         assert before == checksums()
         key("ctrl+shift+w")
         assert app.wait(timeout=12) == 0

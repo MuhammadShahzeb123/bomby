@@ -82,6 +82,7 @@ pub(super) struct Tab {
     pub pending: RefCell<Option<String>>,
     pub content: RefCell<Option<WebView>>,
     pub failed: Cell<bool>,
+    pub retry: RefCell<Option<String>>,
     pub trail: navigation::Trail,
     pub challenge_dismissed: Cell<bool>,
     pub pinned: Cell<bool>,
@@ -139,6 +140,7 @@ impl Tab {
             pending: Default::default(),
             content: Default::default(),
             failed: Cell::new(false),
+            retry: Default::default(),
             trail: Default::default(),
             challenge_dismissed: Cell::new(false),
             pinned: Cell::new(false),
@@ -184,6 +186,9 @@ impl Tab {
         *self.local.borrow() == "newtab"
     }
     pub fn url(&self) -> String {
+        if let Some(url) = self.retry.borrow().as_ref() {
+            return url.clone();
+        }
         if let Some(url) = self.pending.borrow().as_ref() {
             return url.clone();
         }
@@ -194,6 +199,7 @@ impl Tab {
     }
     pub fn reset(&self) {
         self.pending.take();
+        self.retry.take();
         self.local.borrow_mut().clear();
         self.content.take();
         ui::clear(&self.body);
@@ -429,7 +435,8 @@ impl Browser {
         ] {
             let item = gtk::MenuItem::with_label(text);
             item.set_sensitive(match action {
-                "mute" | "reload" => tab.web().is_some(),
+                "mute" => tab.web().is_some(),
+                "reload" => tab.web().is_some() || tab.retry.borrow().is_some(),
                 "restore" => !self.closed.borrow().is_empty(),
                 _ => true,
             });
@@ -444,7 +451,7 @@ impl Browser {
                 "close"=>b.close_tab(&tab),
                 "restore"=>b.act("restore"),
                 "mute"=>if let Some(w)=tab.web(){w.set_is_muted(!w.is_muted());},
-                "reload"=>if let Some(w)=tab.web(){w.reload();},
+                "reload"=>if let Some(w)=tab.web(){w.reload();}else if tab.failed.get(){b.render(&tab,&tab.url());},
                 _=>{
                     let tabs=b.tabs.borrow().clone();
                     let from=if action=="right"{b.index(&tab).unwrap_or_default()+1}else{0};

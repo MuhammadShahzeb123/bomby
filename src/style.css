@@ -150,3 +150,6 @@ dialog button.suggested-action { background: #175ccd; color: white; border: none
 #open-tabs button.icon { min-width: 24px; min-height: 24px; }
 #profiles-menu #identity { padding: 8px 13px 10px; }
 #profiles-menu #avatar { min-width: 42px; min-height: 42px; border-radius: 22px; }
+
+#connection-error .body { font-size: 15px; }
+#connection-error .section-heading { font-size: 27px; letter-spacing: -.65px; }

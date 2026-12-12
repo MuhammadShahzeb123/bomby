@@ -1,4 +1,5 @@
 mod actions;
+mod failure;
 mod location;
 mod navigation;
 mod strip;
